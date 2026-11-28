@@ -310,3 +310,23 @@
 "Later" = "稍后";
 "View" = "查看";
 "SubWallet build %lld is available." = "SubWallet 第 %lld 版可以更新了。";
+
+/* Settings overview */
+"General" = "通用";
+"Sync & Data" = "同步与数据";
+"Sync" = "同步";
+"Data & Backup" = "数据与备份";
+"About" = "关于";
+"Preview" = "预览";
+"Active" = "使用中";
+"Backup" = "备份";
+"Build %lld is available" = "第 %lld 版可以更新";
+"Build %lld available" = "第 %lld 版可更新";
+"SubWallet checks GitHub for a newer build when it opens. Tap Version to check now." = "SubWallet 每次打开时会去 GitHub 检查新版本，点“版本”可以立即检查。";
+"New subscriptions use this reminder. You can change it for each subscription when you edit it." = "新添加的订阅默认使用这个提醒，每个订阅也可以在编辑时单独修改。";
+"Totals and stats are shown in the main currency, converted with live exchange rates." = "总额和统计都按主货币显示，使用实时汇率换算。";
+"Syncs automatically through the iCloud access this build was signed with." = "通过这个版本签名自带的 iCloud 权限自动同步。";
+"This build isn’t signed with iCloud access. You can still sync through a folder in iCloud Drive if your signing allows it; your own server or Wi‑Fi sync works with any signing." = "这个版本的签名没有 iCloud 权限。如果签名允许，仍可通过 iCloud 云盘文件夹同步；自己的服务器和 Wi‑Fi 同步适用于任何签名。";
+"Open the download in your signing app (such as AllSign), sign it with the same Bundle ID and install it over this version. Your subscriptions and settings stay." = "下载后在签名 App（比如 AllSign）里打开，用相同的 Bundle ID 签名并覆盖安装，订阅和设置都会保留。";
+"Subscriptions" = "订阅";
+"Not available" = "不可用";
