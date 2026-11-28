@@ -17,7 +17,7 @@ struct ServiceItem: Identifiable, Hashable {
     var cardHex: String { Hex.cardColor(fromBrand: brandHex) }
 }
 
-/// Loads the bundled catalog (services.json) and crops icons out of ServiceIcons.webp.
+/// Loads the bundled catalog (services.json) and the per-service icons (svc_<id>.webp).
 final class ServiceCatalog {
     static let shared = ServiceCatalog()
 
@@ -27,11 +27,7 @@ final class ServiceCatalog {
 
     let items: [ServiceItem]
     private let byID: [String: ServiceItem]
-    private let cols: Int
-    private let cell: Int
-    private var sheet: CGImage?
     private let cache = NSCache<NSNumber, UIImage>()
-    private let lock = NSLock()
 
     private init() {
         struct Raw: Decodable {
@@ -41,21 +37,15 @@ final class ServiceCatalog {
             let items: [[String]]
         }
         var list: [ServiceItem] = []
-        var c = 20
-        var cs = 180
         if let url = Bundle.main.url(forResource: "services", withExtension: "json"),
            let data = try? Data(contentsOf: url),
            let raw = try? JSONDecoder().decode(Raw.self, from: data) {
-            c = raw.cols
-            cs = raw.cell
             for (i, r) in raw.items.enumerated() where r.count >= 6 {
                 list.append(ServiceItem(id: r[0], en: r[1], zh: r[2], category: SubCategory.from(r[3]),
                                         alias: r[4], brandHex: "#" + r[5], index: i))
             }
         }
         items = list
-        cols = c
-        cell = cs
         var map: [String: ServiceItem] = [:]
         for it in list { map[it.id] = it }
         byID = map
@@ -64,21 +54,16 @@ final class ServiceCatalog {
 
     func item(_ id: String) -> ServiceItem? { id.isEmpty ? nil : byID[id] }
 
+    /// Official icon (180 px, shown at up to 60 pt), loaded on demand and cached.
     func icon(_ item: ServiceItem) -> UIImage? {
         let key = NSNumber(value: item.index)
         if let hit = cache.object(forKey: key) { return hit }
-        lock.lock()
-        defer { lock.unlock() }
-        if sheet == nil, let url = Bundle.main.url(forResource: "ServiceIcons", withExtension: "webp"),
-           let img = UIImage(contentsOfFile: url.path) {
-            sheet = img.cgImage
-        }
-        guard let sheet else { return nil }
-        let rect = CGRect(x: (item.index % cols) * cell, y: (item.index / cols) * cell, width: cell, height: cell)
-        guard let cg = sheet.cropping(to: rect) else { return nil }
-        let ui = UIImage(cgImage: cg, scale: 3, orientation: .up)
-        cache.setObject(ui, forKey: key)
-        return ui
+        guard let url = Bundle.main.url(forResource: "svc_" + item.id, withExtension: "webp"),
+              let data = try? Data(contentsOf: url),
+              let img = UIImage(data: data, scale: 3) else { return nil }
+        let ready = img.preparingForDisplay() ?? img
+        cache.setObject(ready, forKey: key)
+        return ready
     }
 
     /// Locale-specific picks shown before the user types.
