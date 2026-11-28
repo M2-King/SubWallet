@@ -154,8 +154,9 @@ struct SubInfo: Identifiable, Hashable {
         if anchorDay > today {
             chargesSoFar = 0
         } else {
+            // occurrence 0 is the anchor itself, so the index of the first one after today is the count so far
             let tomorrow = Billing.calendar.date(byAdding: .day, value: 1, to: today) ?? today
-            chargesSoFar = Billing.occurrences(anchor: anchorDay, cycle: s.cycle, from: anchorDay, to: tomorrow).count
+            chargesSoFar = max(0, Billing.nextIndex(anchor: anchorDay, cycle: s.cycle, onOrAfter: tomorrow))
         }
     }
 
