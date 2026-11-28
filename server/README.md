@@ -70,7 +70,14 @@ and renewal dates. The server forwards that request to your
 [OpenClaw](https://openclaw.ai) Gateway, so the Gateway itself stays on
 loopback and is never exposed to the internet.
 
-On the server, with the Gateway running:
+On the server, with the Gateway running, either run the setup script (systemd
+installs; it never restarts OpenClaw or touches its token):
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/M2-King/SubWallet/claude/fervent-wright-xo8670/server/setup-openclaw.sh)
+```
+
+or do it by hand:
 
 ```bash
 openclaw config set gateway.http.endpoints.chatCompletions.enabled true
