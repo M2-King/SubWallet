@@ -90,8 +90,7 @@ struct SettingsView: View {
             case .backup:
                 importBackup(result)
             case .folder:
-                if case .success(let url) = result {
-                    folder.setFolder(url)
+                if case .success(let url) = result, folder.setFolder(url) {
                     Haptics.success()
                     // pull every subscription already in iCloud right away
                     Task { @MainActor in await folder.sync(context) }
@@ -588,10 +587,19 @@ struct SettingsView: View {
                 } else {
                     Button {
                         FolderPicker.present { url in
-                            folder.setFolder(url)
-                            Haptics.success()
-                            // pull every subscription already in iCloud right away
-                            Task { @MainActor in await folder.sync(context) }
+                            if folder.setFolder(url) {
+                                Haptics.success()
+                                // pull every subscription already in iCloud right away
+                                Task { @MainActor in
+                                    await folder.sync(context)
+                                    if let err = folder.lastError {
+                                        message = String(localized: "The folder was chosen, but syncing failed: \(err)")
+                                    }
+                                }
+                            } else {
+                                Haptics.warning()
+                                message = String(localized: "SubWallet can’t use this folder: \(folder.lastError ?? "")")
+                            }
                         }
                     } label: {
                         row("plus", "#248A3D", "Choose iCloud Drive Folder…") { EmptyView() }

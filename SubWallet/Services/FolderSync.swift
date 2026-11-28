@@ -84,8 +84,9 @@ final class FolderSync {
 
     // MARK: - Folder
 
-    /// Remembers a folder picked in the document picker (security-scoped).
-    func setFolder(_ url: URL) {
+    /// Remembers a folder picked in the document picker (security-scoped). Returns false on failure.
+    @discardableResult
+    func setFolder(_ url: URL) -> Bool {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
@@ -95,8 +96,10 @@ final class FolderSync {
             d.set(url.lastPathComponent, forKey: nameKey)
             folderName = url.lastPathComponent
             lastError = nil
+            return true
         } catch {
             lastError = error.localizedDescription
+            return false
         }
     }
 
