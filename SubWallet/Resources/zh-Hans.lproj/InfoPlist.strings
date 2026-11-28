@@ -1,1 +1,3 @@
 "NSLocalNetworkUsageDescription" = "SubWallet 会在同一 Wi‑Fi 下寻找你的另一台 iPhone 或 iPad，用来同步订阅。";
+"NSMicrophoneUsageDescription" = "点按麦克风时，SubWallet 会听你说话，这样你直接说出有哪些订阅就行，不用打字。";
+"NSSpeechRecognitionUsageDescription" = "SubWallet 会把你说的话转成文字，交给 OpenClaw 按日期帮你添加订阅。";

@@ -1,1 +1,3 @@
 "NSLocalNetworkUsageDescription" = "SubWallet finds your other iPhone or iPad on the same Wi‑Fi to sync your subscriptions.";
+"NSMicrophoneUsageDescription" = "SubWallet listens when you tap the microphone, so you can say which subscriptions you have instead of typing them.";
+"NSSpeechRecognitionUsageDescription" = "SubWallet turns what you say into text so OpenClaw can add your subscriptions with their dates.";

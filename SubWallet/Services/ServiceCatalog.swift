@@ -76,6 +76,27 @@ final class ServiceCatalog {
 
     /// Matches English and Chinese names, pinyin and aliases; best matches first.
     func search(_ query: String) -> [ServiceItem] {
+        scored(query).map { $0.1 }
+    }
+
+    /// The catalog entry a name (from voice quick add) most likely means, or nil when nothing
+    /// matches confidently. "YouTube" means YouTube Premium (id "youtube"), not YouTube Kids.
+    func bestMatch(names: [String]) -> ServiceItem? {
+        var parts: [String] = []
+        for n in names {
+            parts.append(n)
+            parts += n.components(separatedBy: CharacterSet(charactersIn: "/|()（）,，、")).map { $0.trimmingCharacters(in: .whitespaces) }
+        }
+        var best: (Int, ServiceItem)?
+        for p in parts where !p.isEmpty {
+            let compact = ServiceCatalog.norm(p).replacingOccurrences(of: " ", with: "")
+            if let hit = byID[compact] { return hit }
+            if let top = scored(p).first, top.0 >= 60, top.0 > (best?.0 ?? 0) { best = top }
+        }
+        return best?.1
+    }
+
+    private func scored(_ query: String) -> [(Int, ServiceItem)] {
         let q = ServiceCatalog.norm(query)
         guard !q.isEmpty else { return [] }
         var scored: [(Int, ServiceItem)] = []
@@ -94,7 +115,7 @@ final class ServiceCatalog {
             else if alias.replacingOccurrences(of: " ", with: "").contains(qc) { s = 20 }
             if s > 0 { scored.append((s, it)) }
         }
-        return scored.sorted { a, b in a.0 != b.0 ? a.0 > b.0 : a.1.displayName.count < b.1.displayName.count }.map { $0.1 }
+        return scored.sorted { a, b in a.0 != b.0 ? a.0 > b.0 : a.1.displayName.count < b.1.displayName.count }
     }
 
     static func norm(_ s: String) -> String {

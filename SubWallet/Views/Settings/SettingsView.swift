@@ -38,6 +38,7 @@ struct SettingsView: View {
     @State private var showArchived = false
     @State private var showSigning = false
     @State private var showServerSetup = false
+    @State private var assist: AssistClient.Availability = .checking
     @State private var permissionDenied = false
 
     var body: some View {
@@ -72,6 +73,10 @@ struct SettingsView: View {
                 if cloud.mode == .local {
                     section("Your Server")
                     serverGroup
+                        .task(id: folder.server?.baseURL.absoluteString ?? "") {
+                            assist = .checking
+                            assist = await AssistClient.availability(folder.server)
+                        }
                     noteText(serverNote)
                 }
 
@@ -695,6 +700,11 @@ struct SettingsView: View {
                 }
             }
             if folder.server != nil {
+                row("waveform", "#0A84FF", "Add by Voice") {
+                    Text(assistStatus)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
                 Button { showServerSetup = true } label: {
                     row("key.fill", "#FF9F0A", "Address, Token & Key") {
                         Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(.tertiary)
@@ -719,6 +729,16 @@ struct SettingsView: View {
                 }
                 .buttonStyle(.plain)
             }
+        }
+    }
+
+    private var assistStatus: String {
+        switch assist {
+        case .checking: return "…"
+        case .ready: return String(localized: "OpenClaw · On")
+        case .off: return String(localized: "Not set up on the server")
+        case .outdated: return String(localized: "Server needs an update")
+        case .noServer, .failed: return String(localized: "Unavailable")
         }
     }
 

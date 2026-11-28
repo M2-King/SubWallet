@@ -19,7 +19,7 @@ struct SubscriptionEditor: View {
     @State private var loaded = false
     @FocusState private var focus: Field?
 
-    enum Step { case search, form }
+    enum Step { case search, form, quick }
     enum Field { case search, name, price, payment, notes }
 
     struct Draft {
@@ -44,6 +44,11 @@ struct SubscriptionEditor: View {
         var valid: Bool { !name.trimmingCharacters(in: .whitespaces).isEmpty && price != nil }
     }
 
+    init(request: EditorRequest) {
+        self.request = request
+        _step = State(initialValue: request.quick && request.editing == nil ? .quick : .search)
+    }
+
     private var editing: Subscription? {
         guard let id = request.editing else { return nil }
         return models.first { $0.id == id }
@@ -55,6 +60,9 @@ struct SubscriptionEditor: View {
                 if step == .search {
                     searchPane
                         .transition(.asymmetric(insertion: .move(edge: .leading).combined(with: .opacity), removal: .move(edge: .leading).combined(with: .opacity)))
+                } else if step == .quick {
+                    QuickAddPane(models: models) { dismiss() }
+                        .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .move(edge: .trailing).combined(with: .opacity)))
                 } else {
                     formPane
                         .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .move(edge: .trailing).combined(with: .opacity)))
@@ -73,13 +81,14 @@ struct SubscriptionEditor: View {
 
     private var title: Text {
         if editing != nil { return Text("Edit Subscription") }
+        if step == .quick { return Text("Add by Voice") }
         return step == .search ? Text("Add Subscription") : Text("New Subscription")
     }
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .cancellationAction) {
-            if step == .form && editing == nil {
+            if (step == .form && editing == nil) || (step == .quick && !request.quick) {
                 Button {
                     step = .search
                 } label: {
@@ -200,8 +209,13 @@ struct SubscriptionEditor: View {
                 .background(Theme.fill(scheme), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .padding(.top, 8)
 
+                if q.isEmpty {
+                    voiceRow
+                        .padding(.top, 14)
+                }
+
                 customRow(q)
-                    .padding(.top, 14)
+                    .padding(.top, q.isEmpty ? 10 : 14)
 
                 if q.isEmpty {
                     sectionTitle("Popular")
@@ -251,6 +265,41 @@ struct SubscriptionEditor: View {
             .padding(.top, 22)
             .padding(.bottom, 8)
             .padding(.leading, 4)
+    }
+
+    private var voiceRow: some View {
+        Button {
+            Haptics.tap()
+            focus = nil
+            step = .quick
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "waveform")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 34, height: 34)
+                    .background(Theme.accent(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Add by Voice")
+                        .font(.system(size: 17))
+                        .foregroundStyle(.primary)
+                    Text("Say what you subscribe to; OpenClaw fills in the dates")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .frame(minHeight: 54)
+            .background(Theme.cell(scheme), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func customRow(_ q: String) -> some View {

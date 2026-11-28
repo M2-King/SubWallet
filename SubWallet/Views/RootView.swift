@@ -26,6 +26,8 @@ struct EditorRequest: Identifiable {
     let id = UUID()
     var category: SubCategory? = nil
     var editing: UUID? = nil
+    /// Opens straight into voice quick add.
+    var quick = false
 }
 
 struct RootView: View {
@@ -64,6 +66,7 @@ struct RootView: View {
                     case .wallet:
                         WalletView(subs: infos, wide: wide, detailOpen: $detailOpen,
                                    onAdd: { cat in editor = EditorRequest(category: cat) },
+                                   onQuickAdd: { editor = EditorRequest(quick: true) },
                                    onEdit: { id in editor = EditorRequest(editing: id) })
                     case .stats:
                         StatsView(subs: infos, wide: wide)

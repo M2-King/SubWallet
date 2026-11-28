@@ -14,6 +14,7 @@ struct WalletView: View {
     let wide: Bool
     @Binding var detailOpen: Bool
     let onAdd: (SubCategory?) -> Void
+    let onQuickAdd: () -> Void
     let onEdit: (UUID) -> Void
 
     @Environment(\.modelContext) private var context
@@ -422,6 +423,13 @@ struct WalletView: View {
             .animation(fanVisible ? .spring(response: 0.5, dampingFraction: 0.8).delay(0.14) : .easeIn(duration: 0.18), value: fanVisible)
             .allowsHitTesting(fanVisible)
             .position(x: g.W - g.insets.trailing - navX - 22, y: top + 22)
+        // voice quick add
+        GlassCircleButton(systemImage: "waveform", label: "Add by Voice") { Haptics.tap(); onQuickAdd() }
+            .scaleEffect(fanVisible ? 1 : 0.6)
+            .opacity(fanVisible ? 1 : 0)
+            .animation(fanVisible ? .spring(response: 0.5, dampingFraction: 0.8).delay(0.18) : .easeIn(duration: 0.18), value: fanVisible)
+            .allowsHitTesting(fanVisible)
+            .position(x: g.W - g.insets.trailing - navX - 22 - 54, y: top + 22)
         // done
         let showDone = m.selIdx != nil
         Button { deselect(m) } label: {
@@ -470,6 +478,18 @@ struct WalletView: View {
             }
             .buttonStyle(.plain)
             .padding(.top, 6)
+            Button {
+                Haptics.tap()
+                onQuickAdd()
+            } label: {
+                Label("Add by Voice", systemImage: "waveform")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Theme.accent(scheme))
+                    .padding(.horizontal, 22)
+                    .frame(height: 46)
+                    .background(Theme.fill(scheme), in: Capsule())
+            }
+            .buttonStyle(.plain)
             Button("Try with sample data") {
                 Haptics.tap()
                 SampleData.insert(into: context)
