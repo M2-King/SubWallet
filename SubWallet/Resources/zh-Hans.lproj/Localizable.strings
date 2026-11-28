@@ -198,3 +198,6 @@
 "Syncing automatically through iCloud key-value storage, which this build was signed with. Every iPhone and iPad on the same Apple Account gets the same subscriptions." = "正在通过 iCloud 键值存储自动同步（当前签名带有这项权限）。登录同一个 Apple 账户的 iPhone 和 iPad 会看到同样的订阅。";
 "Syncing automatically through this app’s iCloud Documents container, which this build was signed with. Every iPhone and iPad on the same Apple Account gets the same subscriptions." = "正在通过本 App 的 iCloud 文稿容器自动同步（当前签名带有这项权限）。登录同一个 Apple 账户的 iPhone 和 iPad 会看到同样的订阅。";
 "Too many subscriptions for iCloud key-value sync." = "订阅太多，超出了 iCloud 键值存储的容量。";
+"Optional" = "可选";
+"Stop Using Folder" = "停止使用文件夹";
+"Your certificate grants this storage in a shared form, so test it once: add a subscription on one device and check that it appears on the other within a minute. If it doesn’t, also choose the same iCloud Drive folder on both devices." = "你的证书给的是共享形式的键值存储，建议先测一次：在一台设备上添加一个订阅，看另一台在一分钟内会不会出现。如果没有出现，就在两台设备上再选同一个 iCloud 云盘文件夹。";

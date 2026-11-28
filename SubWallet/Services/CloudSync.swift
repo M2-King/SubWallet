@@ -58,10 +58,13 @@ enum SignedEntitlements {
     }
 
     /// iCloud key-value storage (automatic small-data sync).
+    /// Any key-value store in the signature. A wildcard value ("TEAM.*") is used as-is: every
+    /// device signed with the same certificate gets the same identifier, so they share one store.
     static var usableKeyValueStore: String? {
-        guard let id = keyValueStore, !id.contains("*") else { return nil }
+        guard let id = keyValueStore, !id.isEmpty else { return nil }
         return id
     }
+    static var keyValueIsWildcard: Bool { keyValueStore?.contains("*") ?? false }
 
     /// Plain-text summary for the "Signing details" screen.
     static var report: String {

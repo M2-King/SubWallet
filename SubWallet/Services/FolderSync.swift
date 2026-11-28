@@ -38,6 +38,7 @@ final class FolderSync {
     private static let tombKey = "sync.tombstones"
 
     var isConfigured: Bool { automatic != nil || folderName != nil }
+    var hasFolder: Bool { folderName != nil }
 
     // MARK: - Automatic channels
 
@@ -46,7 +47,7 @@ final class FolderSync {
     func startAutomatic(_ context: ModelContext) {
         guard !started else { return }
         started = true
-        if let kv = SignedEntitlements.usableKeyValueStore {
+        if let kv = SignedEntitlements.usableKeyValueStore, NSUbiquitousKeyValueStore.default.synchronize() {
             automatic = .keyValue(kv)
             kvObserver = NotificationCenter.default.addObserver(forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification,
                                                                 object: NSUbiquitousKeyValueStore.default, queue: .main) { [weak self] _ in
@@ -225,26 +226,48 @@ final class FolderSync {
         return nil
     }
 
+    /// Syncs over every configured channel (automatic iCloud channel and/or the chosen folder).
+    /// Merging is idempotent, so using several channels at once is safe.
     @MainActor
     func sync(_ context: ModelContext) async {
         guard !isSyncing else { return }
-        let transport: Transport
-        var scopedFolder: URL?
-        if case .some(.keyValue) = automatic {
-            transport = .keyValue
-        } else if automatic != nil, let docs = documentsURL {
-            transport = .file(docs.appendingPathComponent(FolderSync.fileName))
-        } else if let folder = resolveFolder() {
-            transport = .file(folder.appendingPathComponent(FolderSync.fileName))
-            scopedFolder = folder
-        } else {
-            return
+        var channels: [(Transport, URL?)] = []
+        if case .some(.keyValue) = automatic { channels.append((.keyValue, nil)) }
+        if case .some(.documents) = automatic, let docs = documentsURL {
+            channels.append((.file(docs.appendingPathComponent(FolderSync.fileName)), nil))
         }
+        if let folder = resolveFolder() {
+            channels.append((.file(folder.appendingPathComponent(FolderSync.fileName)), folder))
+        }
+        guard !channels.isEmpty else { return }
         isSyncing = true
         defer { isSyncing = false }
-        let scoped = scopedFolder?.startAccessingSecurityScopedResource() ?? false
-        defer { if scoped { scopedFolder?.stopAccessingSecurityScopedResource() } }
+        var added = 0
+        var firstError: String?
+        for (transport, scopedFolder) in channels {
+            let scoped = scopedFolder?.startAccessingSecurityScopedResource() ?? false
+            let r = await syncOne(transport, context)
+            if scoped { scopedFolder?.stopAccessingSecurityScopedResource() }
+            switch r {
+            case .success(let n): added += n
+            case .failure(let msg): if firstError == nil { firstError = msg }
+            }
+        }
+        lastAdded = added
+        lastError = firstError
+        if firstError == nil || channels.count > 1 {
+            lastSync = Date()
+            UserDefaults.standard.set(lastSync, forKey: lastKey)
+        }
+    }
 
+    private enum ChannelResult {
+        case success(Int)
+        case failure(String)
+    }
+
+    @MainActor
+    private func syncOne(_ transport: Transport, _ context: ModelContext) async -> ChannelResult {
         let readResult: ReadResult
         switch transport {
         case .keyValue:
@@ -260,8 +283,7 @@ final class FolderSync {
             remote = f
         case .unreadable(let msg):
             // never overwrite something we could not read (it may still be downloading)
-            lastError = msg
-            return
+            return .failure(msg)
         }
 
         // merge
@@ -310,15 +332,9 @@ final class FolderSync {
             case .file(let url):
                 err = await Task.detached(priority: .utility, operation: { FolderSync.write(out, to: url) }).value
             }
-            if let err {
-                lastError = err
-                return
-            }
+            if let err { return .failure(err) }
         }
-        lastAdded = added
-        lastError = nil
-        lastSync = Date()
-        UserDefaults.standard.set(lastSync, forKey: lastKey)
+        return .success(added)
     }
 
     private static func signature(_ items: [BackupFile.Item], _ deleted: [Tombstone]) -> String {

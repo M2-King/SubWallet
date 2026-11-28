@@ -508,6 +508,9 @@ struct SettingsView: View {
                 switch auto {
                 case .keyValue:
                     t = String(localized: "Syncing automatically through iCloud key-value storage, which this build was signed with. Every iPhone and iPad on the same Apple Account gets the same subscriptions.")
+                    if SignedEntitlements.keyValueIsWildcard {
+                        t += " " + String(localized: "Your certificate grants this storage in a shared form, so test it once: add a subscription on one device and check that it appears on the other within a minute. If it doesn’t, also choose the same iCloud Drive folder on both devices.")
+                    }
                 case .documents:
                     t = String(localized: "Syncing automatically through this app’s iCloud Documents container, which this build was signed with. Every iPhone and iPad on the same Apple Account gets the same subscriptions.")
                 }
@@ -542,48 +545,24 @@ struct SettingsView: View {
                     if cloud.isSyncing { ProgressView().controlSize(.small) }
                     Text(cloudStatusText).foregroundStyle(.secondary)
                 }
-            case .local where folder.automatic != nil:
-                row("icloud.fill", "#0A84FF", "iCloud", first: true) {
-                    if folder.isSyncing { ProgressView().controlSize(.small) }
-                    Text(folder.lastError == nil ? String(localized: "On") : String(localized: "Waiting to sync"))
-                        .foregroundStyle(.secondary)
-                }
-                Button {
-                    Haptics.tap()
-                    Task { @MainActor in await folder.sync(context) }
-                } label: {
-                    row("arrow.triangle.2.circlepath.icloud", "#248A3D", "Sync Now") { EmptyView() }
-                        .foregroundStyle(Theme.accent(scheme))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(folder.isSyncing)
             case .local:
-                row("folder.fill", "#0A84FF", "Sync Folder", first: true) {
-                    Text(folder.folderName ?? String(localized: "Not set"))
+                if folder.automatic != nil {
+                    row("icloud.fill", "#0A84FF", "iCloud", first: true) {
+                        Text(folder.lastError == nil ? String(localized: "On") : String(localized: "Waiting to sync"))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                row("folder.fill", "#5AC8FA", "Sync Folder", first: folder.automatic == nil) {
+                    Text(folder.folderName ?? (folder.automatic != nil ? String(localized: "Optional") : String(localized: "Not set")))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
-                if folder.isConfigured {
-                    Button {
-                        Haptics.tap()
-                        Task { @MainActor in await folder.sync(context) }
-                    } label: {
-                        row("arrow.triangle.2.circlepath.icloud", "#248A3D", "Sync Now") {
-                            if folder.isSyncing {
-                                ProgressView().controlSize(.small)
-                            }
-                        }
-                        .foregroundStyle(Theme.accent(scheme))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(folder.isSyncing)
+                if folder.hasFolder {
                     Button {
                         Haptics.tap()
                         folder.clearFolder()
                     } label: {
-                        row("xmark.icloud", "#8E8E93", "Stop Syncing") { EmptyView() }
+                        row("xmark.icloud", "#8E8E93", "Stop Using Folder") { EmptyView() }
                             .foregroundStyle(Theme.danger(scheme))
                             .contentShape(Rectangle())
                     }
@@ -598,6 +577,20 @@ struct SettingsView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                }
+                if folder.isConfigured {
+                    Button {
+                        Haptics.tap()
+                        Task { @MainActor in await folder.sync(context) }
+                    } label: {
+                        row("arrow.triangle.2.circlepath.icloud", "#248A3D", "Sync Now") {
+                            if folder.isSyncing { ProgressView().controlSize(.small) }
+                        }
+                        .foregroundStyle(Theme.accent(scheme))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(folder.isSyncing)
                 }
             }
             Button { showSigning = true } label: {
