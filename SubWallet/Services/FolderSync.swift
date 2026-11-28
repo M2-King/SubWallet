@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import SwiftData
 import Observation
 
@@ -18,6 +19,9 @@ final class FolderSync {
     private(set) var isSyncing = false
     /// Records added from the folder in the last sync (for the status line).
     private(set) var lastAdded = 0
+    /// Other devices seen through the key-value store / the folder (nil = not checked yet).
+    private(set) var keyValuePeers: [Peer]?
+    private(set) var folderPeers: [Peer]?
 
     /// Automatic channel chosen from the signature, if any.
     enum AutoSync: Equatable {
@@ -148,6 +152,31 @@ final class FolderSync {
         var updatedAt = Date()
         var subscriptions: [BackupFile.Item]
         var deleted: [Tombstone]
+        /// Every device that has synced through this channel (proves the channel really connects).
+        var devices: [Peer]? = nil
+    }
+
+    struct Peer: Codable {
+        var id: String
+        var kind: String
+        var seen: Date
+    }
+
+    /// This install's id, shared through `devices`.
+    static let deviceID: String = {
+        let key = "sync.deviceID"
+        if let v = UserDefaults.standard.string(forKey: key) { return v }
+        let v = UUID().uuidString
+        UserDefaults.standard.set(v, forKey: key)
+        return v
+    }()
+
+    static var deviceKind: String {
+        #if os(iOS)
+        return UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
+        #else
+        return "Device"
+        #endif
     }
 
     struct Tombstone: Codable {
@@ -319,12 +348,31 @@ final class FolderSync {
         try? context.save()
         FolderSync.saveTombstones(tombs)
 
+        // device presence: refresh our own entry at most once an hour so devices never ping-pong
+        var peers = remote?.devices ?? []
+        let now = Date()
+        var presenceChanged = false
+        if let i = peers.firstIndex(where: { $0.id == FolderSync.deviceID }) {
+            if now.timeIntervalSince(peers[i].seen) > 3600 {
+                peers[i].seen = now
+                presenceChanged = true
+            }
+        } else {
+            peers.append(Peer(id: FolderSync.deviceID, kind: FolderSync.deviceKind, seen: now))
+            presenceChanged = true
+        }
+        let others = peers.filter { $0.id != FolderSync.deviceID }
+        switch transport {
+        case .keyValue: keyValuePeers = others
+        case .file: folderPeers = others
+        }
+
         // write back only when something differs from what is stored
         let merged = byID.values.sorted { $0.createdAt < $1.createdAt }
         let items = BackupFile(subscriptions: merged).subscriptions
         let deleted = tombs.map { Tombstone(id: $0.key, at: $0.value) }.sorted { $0.at < $1.at }
-        if FolderSync.signature(items, deleted) != remote.map({ FolderSync.signature($0.subscriptions, $0.deleted) }) {
-            let out = SyncFile(updatedAt: Date(), subscriptions: items, deleted: deleted)
+        if presenceChanged || FolderSync.signature(items, deleted) != remote.map({ FolderSync.signature($0.subscriptions, $0.deleted) }) {
+            let out = SyncFile(updatedAt: Date(), subscriptions: items, deleted: deleted, devices: peers)
             let err: String?
             switch transport {
             case .keyValue:

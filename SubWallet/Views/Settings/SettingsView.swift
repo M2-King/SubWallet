@@ -508,8 +508,8 @@ struct SettingsView: View {
                 switch auto {
                 case .keyValue:
                     t = String(localized: "Syncing automatically through iCloud key-value storage, which this build was signed with. Every iPhone and iPad on the same Apple Account gets the same subscriptions.")
-                    if SignedEntitlements.keyValueIsWildcard {
-                        t += " " + String(localized: "Your certificate grants this storage in a shared form, so test it once: add a subscription on one device and check that it appears on the other within a minute. If it doesn’t, also choose the same iCloud Drive folder on both devices.")
+                    if SignedEntitlements.keyValueIsWildcard && (folder.keyValuePeers ?? []).isEmpty {
+                        t += " " + String(localized: "“This device only” means no other device has shown up through this storage yet. Your certificate grants it in a shared form, which may not sync between devices; if your other device has been open for a while and this doesn’t change, choose the same iCloud Drive folder on both devices.")
                     }
                 case .documents:
                     t = String(localized: "Syncing automatically through this app’s iCloud Documents container, which this build was signed with. Every iPhone and iPad on the same Apple Account gets the same subscriptions.")
@@ -537,6 +537,22 @@ struct SettingsView: View {
         }
     }
 
+    private var autoPeers: [FolderSync.Peer] {
+        switch folder.automatic {
+        case .some(.keyValue): return folder.keyValuePeers ?? []
+        case .some(.documents): return folder.folderPeers ?? []
+        case .none: return []
+        }
+    }
+
+    /// "Connected to iPhone" once another device has synced through the channel.
+    private func peerStatus(_ peers: [FolderSync.Peer]) -> String {
+        let recent = peers.filter { Date().timeIntervalSince($0.seen) < 60 * 86_400 }
+        guard !recent.isEmpty else { return String(localized: "This device only") }
+        let kinds = Array(Set(recent.map(\.kind))).sorted().joined(separator: ", ")
+        return String(localized: "Connected to \(kinds)")
+    }
+
     private var syncGroup: some View {
         group {
             switch cloud.mode {
@@ -548,12 +564,13 @@ struct SettingsView: View {
             case .local:
                 if folder.automatic != nil {
                     row("icloud.fill", "#0A84FF", "iCloud", first: true) {
-                        Text(folder.lastError == nil ? String(localized: "On") : String(localized: "Waiting to sync"))
+                        Text(peerStatus(autoPeers))
                             .foregroundStyle(.secondary)
                     }
                 }
                 row("folder.fill", "#5AC8FA", "Sync Folder", first: folder.automatic == nil) {
-                    Text(folder.folderName ?? (folder.automatic != nil ? String(localized: "Optional") : String(localized: "Not set")))
+                    Text(folder.hasFolder ? (folder.folderName ?? "") + " · " + peerStatus(folder.folderPeers ?? [])
+                                          : (folder.automatic != nil ? String(localized: "Optional") : String(localized: "Not set")))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
