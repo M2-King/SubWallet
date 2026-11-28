@@ -1,0 +1,16 @@
+[Unit]
+Description=SubWallet sync server
+After=network-online.target
+
+[Service]
+# Change the token, then: sudo cp subwallet-sync.service /etc/systemd/system/ && sudo systemctl enable --now subwallet-sync
+Environment=SUBWALLET_TOKEN=change-me-to-a-long-random-token
+Environment=SUBWALLET_PORT=8787
+Environment=SUBWALLET_DATA=/var/lib/subwallet-sync
+ExecStart=/usr/bin/python3 /opt/subwallet-sync/subwallet_sync_server.py
+Restart=always
+DynamicUser=yes
+StateDirectory=subwallet-sync
+
+[Install]
+WantedBy=multi-user.target

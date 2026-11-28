@@ -41,7 +41,20 @@ final class FolderSync {
     private let lastKey = "sync.folder.last"
     private static let tombKey = "sync.tombstones"
 
-    var isConfigured: Bool { automatic != nil || folderName != nil }
+    var isConfigured: Bool { automatic != nil || folderName != nil || server != nil }
+    /// Self-hosted server channel (nil when not set up).
+    private(set) var server: ServerConfig? = ServerConfig.load()
+    private(set) var serverPeers: [Peer]?
+    @ObservationIgnored private var serverETag: String?
+
+    @MainActor
+    func setServer(_ cfg: ServerConfig?, context: ModelContext) {
+        if let cfg { cfg.save() } else { ServerConfig.clear() }
+        server = cfg
+        serverPeers = nil
+        serverETag = nil
+        if cfg != nil { Task { @MainActor in await self.sync(context) } }
+    }
     var hasFolder: Bool { folderName != nil }
 
     // MARK: - Automatic channels
@@ -238,6 +251,7 @@ final class FolderSync {
     private enum Transport {
         case keyValue
         case file(URL)
+        case server(ServerConfig)
     }
 
     private static func readKeyValue() -> ReadResult {
@@ -271,6 +285,7 @@ final class FolderSync {
         if let folder = resolveFolder() {
             channels.append((.file(folder.appendingPathComponent(FolderSync.fileName)), folder))
         }
+        if let cfg = server { channels.append((.server(cfg), nil)) }
         guard !channels.isEmpty else { return }
         isSyncing = true
         defer { isSyncing = false }
@@ -299,13 +314,24 @@ final class FolderSync {
     }
 
     @MainActor
-    private func syncOne(_ transport: Transport, _ context: ModelContext) async -> ChannelResult {
+    private func syncOne(_ transport: Transport, _ context: ModelContext, retry: Bool = true) async -> ChannelResult {
         let readResult: ReadResult
         switch transport {
         case .keyValue:
             readResult = FolderSync.readKeyValue()
         case .file(let url):
             readResult = await Task.detached(priority: .utility) { FolderSync.read(url) }.value
+        case .server(let cfg):
+            switch await ServerClient.read(cfg) {
+            case .missing:
+                serverETag = nil
+                readResult = .missing
+            case .ok(let f, let etag):
+                serverETag = etag
+                readResult = .ok(f)
+            case .failed(let msg):
+                readResult = .unreadable(msg)
+            }
         }
         var remote: SyncFile?
         switch readResult {
@@ -338,6 +364,7 @@ final class FolderSync {
         switch transport {
         case .keyValue: keyValuePeers = others
         case .file: folderPeers = others
+        case .server: serverPeers = others
         }
 
         // write back only when something differs from what is stored
@@ -351,6 +378,17 @@ final class FolderSync {
                 err = FolderSync.writeKeyValue(out)
             case .file(let url):
                 err = await Task.detached(priority: .utility, operation: { FolderSync.write(out, to: url) }).value
+            case .server(let cfg):
+                switch await ServerClient.write(out, cfg, etag: serverETag) {
+                case .ok:
+                    err = nil
+                case .conflict:
+                    // another device wrote in between: merge its version and try once more
+                    if retry { return await syncOne(transport, context, retry: false) }
+                    err = nil
+                case .failed(let msg):
+                    err = msg
+                }
             }
             if let err { return .failure(err) }
         }

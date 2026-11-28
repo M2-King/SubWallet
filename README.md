@@ -34,6 +34,9 @@ SubWallet picks the sync method from how the IPA was signed:
 - **Settings → iCloud Sync → Signing Details** lists what the installed build was signed with (App Groups, iCloud containers, services, push), with a button to copy it.
 - **Any other signing** (free Apple ID, sideloading tools, third-party certificates): open Settings → iCloud Sync → **Choose iCloud Drive Folder…**, and pick the same folder on each device. SubWallet keeps a `SubWallet Sync.json` file there and merges it when the app opens and after every change. Everything already in the folder is added automatically. Within each record, the newest edit wins, and deletions sync too.
 
+- **Your own server**: run the tiny sync server in `server/` (Docker or plain Python 3) and connect to it under Settings → Your Server. Data is end-to-end encrypted on the device; the server only stores ciphertext. See `server/README.md`.
+- **Wi‑Fi**: devices paired with the same code sync whenever both are open on the same network.
+
 ## Building locally
 
 ```bash

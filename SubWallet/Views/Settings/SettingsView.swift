@@ -37,6 +37,7 @@ struct SettingsView: View {
     @State private var message: String?
     @State private var showArchived = false
     @State private var showSigning = false
+    @State private var showServerSetup = false
     @State private var permissionDenied = false
 
     var body: some View {
@@ -67,6 +68,12 @@ struct SettingsView: View {
                 section("iCloud Sync")
                 syncGroup
                 noteText(syncNote)
+
+                if cloud.mode == .local {
+                    section("Your Server")
+                    serverGroup
+                    noteText(serverNote)
+                }
 
                 section("Wi‑Fi Sync")
                 wifiGroup
@@ -133,6 +140,11 @@ struct SettingsView: View {
         }
         .sheet(isPresented: $showArchived) {
             ArchivedList(all: all)
+        }
+        .sheet(isPresented: $showServerSetup) {
+            ServerSetupView(existing: folder.server) { cfg in
+                folder.setServer(cfg, context: context)
+            }
         }
         .sheet(isPresented: $showSigning) {
             SigningDetails(mode: cloud.mode, automatic: folder.automatic)
@@ -653,6 +665,60 @@ struct SettingsView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+        }
+    }
+
+    // MARK: - Own server
+
+    private var serverNote: String {
+        guard folder.server != nil else {
+            return String(localized: "Sync through your own cloud server, from anywhere and on any network. Run the small SubWallet sync server on it (see the server folder in the project), then connect here on each device with the same encryption key.")
+        }
+        var t = String(localized: "Syncs when SubWallet opens, after every change and every 30 seconds while it’s open. Data is end-to-end encrypted with your key.")
+        if let err = folder.lastError {
+            t += " " + err
+        } else if let d = folder.lastSync {
+            t += " " + String(localized: "Last synced \(d.formatted(.relative(presentation: .named))).")
+        }
+        return t
+    }
+
+    private var serverGroup: some View {
+        group {
+            row("server.rack", "#5856D6", "Your Server", first: true) {
+                if let cfg = folder.server {
+                    Text((cfg.baseURL.host ?? "") + " · " + peerStatus(folder.serverPeers ?? []))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                } else {
+                    Text("Off").foregroundStyle(.secondary)
+                }
+            }
+            if folder.server != nil {
+                Button { showServerSetup = true } label: {
+                    row("key.fill", "#FF9F0A", "Address, Token & Key") {
+                        Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(.tertiary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                Button {
+                    Haptics.tap()
+                    folder.setServer(nil, context: context)
+                } label: {
+                    row("xmark.circle", "#8E8E93", "Disconnect Server") { EmptyView() }
+                        .foregroundStyle(Theme.danger(scheme))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            } else {
+                Button { showServerSetup = true } label: {
+                    row("plus", "#5856D6", "Connect Your Server…") { EmptyView() }
+                        .foregroundStyle(Theme.accent(scheme))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
         }
     }
 
