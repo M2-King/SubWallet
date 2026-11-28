@@ -330,3 +330,7 @@
 "Open the download in your signing app (such as AllSign), sign it with the same Bundle ID and install it over this version. Your subscriptions and settings stay." = "下载后在签名 App（比如 AllSign）里打开，用相同的 Bundle ID 签名并覆盖安装，订阅和设置都会保留。";
 "Subscriptions" = "订阅";
 "Not available" = "不可用";
+
+/* Speech language */
+"Speech Language" = "识别语言";
+"Follow System" = "跟随系统";

@@ -11,6 +11,7 @@ struct QuickAddPane: View {
     @Environment(\.colorScheme) private var scheme
     @AppStorage(Prefs.mainCurrency) private var mainCurrency = Prefs.defaultCurrency
     @AppStorage(Prefs.defaultRemind) private var defaultRemind = 1
+    @AppStorage(Prefs.speechLanguage) private var speechLanguage = ""
 
     @State private var text = ""
     @State private var dictation = Dictation()
@@ -167,7 +168,44 @@ struct QuickAddPane: View {
             (on ? Text("Listening… tap to stop") : Text("Tap to talk"))
                 .font(.system(size: 13))
                 .foregroundStyle(.secondary)
+            languageMenu
         }
+    }
+
+    private var languageName: String {
+        if let hit = Dictation.languages.first(where: { $0.id == speechLanguage }) { return hit.name }
+        return String(localized: "Follow System")
+    }
+
+    /// Which language to listen for; remembered on this device.
+    private var languageMenu: some View {
+        Menu {
+            Picker(selection: Binding(get: { speechLanguage }, set: { id in
+                if dictation.isRecording { dictation.stop() }
+                speechLanguage = id
+                Haptics.tick()
+            })) {
+                Text("Follow System").tag("")
+                ForEach(Dictation.availableLanguages) { lang in
+                    Text(verbatim: lang.name).tag(lang.id)
+                }
+            } label: {
+                Text("Speech Language")
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "globe")
+                Text("Speech Language")
+                Text(verbatim: "· " + languageName).fontWeight(.semibold)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .semibold))
+            }
+            .font(.system(size: 13))
+            .foregroundStyle(Theme.accent(scheme))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(Theme.fill(scheme), in: Capsule())
+        }
+        .padding(.top, 2)
     }
 
     private func toggleMic() {

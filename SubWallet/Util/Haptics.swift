@@ -35,6 +35,8 @@ enum Prefs {
     static let appearance = "pref.appearance"
     static let haptics = "pref.haptics"
     static let appIcon = "pref.appIcon"
+    /// Speech recognition language for voice quick add ("" = follow the system).
+    static let speechLanguage = "pref.speechLanguage"
 
     static var defaultCurrency: String {
         let code = Locale.current.currency?.identifier ?? "USD"

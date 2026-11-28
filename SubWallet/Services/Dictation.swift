@@ -18,8 +18,30 @@ final class Dictation {
     @ObservationIgnored private var tapInstalled = false
     @ObservationIgnored private var sessionActive = false
 
-    /// Chinese UI → Mandarin recognition (it still catches names like "YouTube"); otherwise the device locale.
+    struct Language: Identifiable, Hashable {
+        let id: String
+        let name: String
+    }
+
+    /// Languages offered in voice quick add, shown in their own language.
+    static let languages: [Language] = [
+        Language(id: "zh-CN", name: "中文（普通话）"),
+        Language(id: "en-US", name: "English"),
+        Language(id: "zh-HK", name: "粵語"),
+        Language(id: "ms-MY", name: "Bahasa Melayu"),
+    ]
+
+    /// The offered languages this device can recognise.
+    static var availableLanguages: [Language] {
+        let supported = Set(SFSpeechRecognizer.supportedLocales().map { $0.identifier.replacingOccurrences(of: "_", with: "-") })
+        return languages.filter { supported.contains($0.id) }
+    }
+
+    /// The chosen language, or the system's: Chinese UI → Mandarin (it still catches names like
+    /// "YouTube"); otherwise the device locale when supported, else US English.
     static var locale: Locale {
+        let chosen = UserDefaults.standard.string(forKey: Prefs.speechLanguage) ?? ""
+        if !chosen.isEmpty { return Locale(identifier: chosen) }
         if ServiceCatalog.isChinese { return Locale(identifier: "zh-CN") }
         let current = Locale.current
         let supported = SFSpeechRecognizer.supportedLocales()
