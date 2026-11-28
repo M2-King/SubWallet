@@ -7,6 +7,8 @@ After=network-online.target
 Environment=SUBWALLET_TOKEN=change-me-to-a-long-random-token
 Environment=SUBWALLET_PORT=8787
 Environment=SUBWALLET_DATA=/var/lib/subwallet-sync
+# Optional voice quick add through OpenClaw: put OPENCLAW_TOKEN=<gateway token> in this file (chmod 600)
+EnvironmentFile=-/etc/subwallet-sync/openclaw.env
 ExecStart=/usr/bin/python3 /opt/subwallet-sync/subwallet_sync_server.py
 Restart=always
 DynamicUser=yes

@@ -62,6 +62,41 @@ sync.example.com {
 }
 ```
 
+## Voice quick add with OpenClaw (optional)
+
+SubWallet can turn a sentence like "I have Soda Music, QQ Music renews around
+the 23rd, and I started YouTube yesterday" into subscriptions with their start
+and renewal dates. The server forwards that request to your
+[OpenClaw](https://openclaw.ai) Gateway, so the Gateway itself stays on
+loopback and is never exposed to the internet.
+
+On the server, with the Gateway running:
+
+```bash
+openclaw config set gateway.http.endpoints.chatCompletions.enabled true
+openclaw gateway auth-token --show
+```
+
+Put that token in an environment file the service reads (systemd):
+
+```bash
+sudo mkdir -p /etc/subwallet-sync
+sudo install -m 600 /dev/null /etc/subwallet-sync/openclaw.env
+echo 'OPENCLAW_TOKEN=<gateway token>' | sudo tee /etc/subwallet-sync/openclaw.env >/dev/null
+sudo systemctl daemon-reload && sudo systemctl restart subwallet-sync
+journalctl -u subwallet-sync -n 5    # -> "Voice quick add: on"
+```
+
+Optional variables: `OPENCLAW_URL` (default
+`http://127.0.0.1:18789/v1/chat/completions`) and `OPENCLAW_MODEL` (default
+`openclaw/default`, or `openclaw/<agentId>` for a specific agent). In Docker,
+`127.0.0.1` is the container itself, so point `OPENCLAW_URL` at the host or
+use host networking.
+
+Unlike your synced data, what you say here is not end-to-end encrypted: the
+server, OpenClaw and its model provider see the text. Use HTTPS (below) so it
+is at least encrypted on the way.
+
 ## API
 
 All requests except `/v1/health` need `Authorization: Bearer <token>`.
@@ -71,3 +106,5 @@ All requests except `/v1/health` need `Authorization: Bearer <token>`.
 | GET | `/v1/health` | `ok` |
 | GET | `/v1/blob/<vault>` | 200 with body and ETag, or 404 |
 | PUT | `/v1/blob/<vault>` | `If-Match: "<etag>"` or `If-None-Match: *`; 412 on conflict |
+| GET | `/v1/assist` | `{"enabled": true}` when OpenClaw is configured |
+| POST | `/v1/assist` | `{"messages": [...]}` → `{"content": "..."}`, forwarded to OpenClaw |
