@@ -159,6 +159,7 @@ struct SubscriptionEditor: View {
             s.paymentMethod = draft.payment
             s.remindDays = draft.remind
             s.notes = draft.notes
+            s.touch()
         } else {
             let s = Subscription(name: name, serviceID: draft.serviceID, price: price, currency: draft.currency,
                                  cycle: draft.cycle, anchorDate: draft.start, category: draft.category,

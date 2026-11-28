@@ -145,6 +145,7 @@ struct WalletView: View {
         guard let s = model(for: selected) else { return }
         Haptics.success()
         s.isArchived = true
+        s.touch()
         try? context.save()
         selected = nil
         detailOpen = false
@@ -154,6 +155,7 @@ struct WalletView: View {
     private func deleteSelected() {
         guard let s = model(for: selected) else { return }
         Haptics.warning()
+        FolderSync.recordDeletion(s.id)
         context.delete(s)
         try? context.save()
         selected = nil

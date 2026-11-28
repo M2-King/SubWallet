@@ -20,6 +20,18 @@ Every push runs `.github/workflows/build-ipa.yml` on a macOS runner (newest Xcod
 
 The IPA is unsigned. Sign it with your own certificate or a sideloading tool (Sideloadly, AltStore, ESign, etc.) before installing.
 
+## iCloud sync between iPhone and iPad
+
+SubWallet picks the sync method from how the IPA was signed:
+
+- **Signed with iCloud (CloudKit) access**: requires a paid Apple Developer account. Data syncs automatically through CloudKit, and everything already in iCloud is added on a new device the first time it launches. To set it up:
+  1. In the developer portal, create the iCloud container `iCloud.app.subwallet.SubWallet` (or your own).
+  2. Turn on iCloud (CloudKit) and Push Notifications for your App ID.
+  3. Sign with a profile that includes them, using `SubWallet-iCloud.entitlements` from the release (edit the container id if you used your own).
+
+  The app reads its own signature at launch and uses whichever container you signed it with.
+- **Any other signing** (free Apple ID, sideloading tools, third-party certificates): open Settings → iCloud Sync → **Choose iCloud Drive Folder…**, and pick the same folder on each device. SubWallet keeps a `SubWallet Sync.json` file there and merges it when the app opens and after every change. Everything already in the folder is added automatically. Within each record, the newest edit wins, and deletions sync too.
+
 ## Building locally
 
 ```bash

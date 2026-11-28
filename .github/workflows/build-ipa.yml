@@ -69,12 +69,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest-ipa --cleanup-tag -y --repo "$GITHUB_REPOSITORY" || true
-          gh release create latest-ipa SubWallet-unsigned.ipa \
+          cp SubWallet/SubWallet.entitlements SubWallet-iCloud.entitlements
+          gh release create latest-ipa SubWallet-unsigned.ipa SubWallet-iCloud.entitlements \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --prerelease \
             --title "SubWallet (unsigned) · build ${{ github.run_number }}" \
-            --notes "Unsigned IPA built from ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}. Sign it with your own certificate or a sideloading tool before installing."
+            --notes "Unsigned IPA built from ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}. Sign it with your own certificate or a sideloading tool before installing. For CloudKit sync, sign with a paid developer account using SubWallet-iCloud.entitlements (see README); otherwise sync through an iCloud Drive folder in Settings."
 
       - name: Upload build log
         if: always()

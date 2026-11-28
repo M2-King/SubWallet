@@ -21,6 +21,8 @@ final class Subscription {
     var isArchived: Bool = false
     var notes: String = ""
     var createdAt: Date = Date()
+    /// Last local edit; used to merge with other devices (newest wins).
+    var updatedAt: Date = Date()
 
     init(id: UUID = UUID(), name: String, serviceID: String = "", price: Double, currency: String,
          cycle: BillingCycle, anchorDate: Date, category: SubCategory, colorHex: String,
@@ -41,6 +43,9 @@ final class Subscription {
         self.notes = notes
         self.createdAt = createdAt
     }
+
+    /// Marks the record as changed so sync knows this copy is the newest.
+    func touch() { updatedAt = Date() }
 
     var cycle: BillingCycle {
         get { BillingCycle.from(cycleRaw) }

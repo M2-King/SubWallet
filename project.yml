@@ -19,11 +19,13 @@ targets:
       - path: SubWallet
         excludes:
           - Info.plist
+          - SubWallet.entitlements
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.subwallet.SubWallet
         PRODUCT_NAME: SubWallet
         INFOPLIST_FILE: SubWallet/Info.plist
+        CODE_SIGN_ENTITLEMENTS: SubWallet/SubWallet.entitlements
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "AppIcon-Graphite AppIcon-Paper AppIcon-Night"

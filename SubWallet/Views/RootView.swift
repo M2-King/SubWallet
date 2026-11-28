@@ -30,7 +30,9 @@ struct EditorRequest: Identifiable {
 
 struct RootView: View {
     @Environment(RatesStore.self) private var rates
+    @Environment(CloudStatus.self) private var cloud
     @Environment(\.modelContext) private var context
+    @Environment(\.scenePhase) private var phase
     @Environment(\.colorScheme) private var scheme
     @Query(sort: \Subscription.createdAt) private var all: [Subscription]
     @AppStorage(Prefs.mainCurrency) private var mainCurrency = Prefs.defaultCurrency
@@ -41,6 +43,11 @@ struct RootView: View {
 
     private var infos: [SubInfo] {
         all.filter { !$0.isArchived }.map { SubInfo($0, rates: rates, mainCurrency: mainCurrency) }
+    }
+
+    /// Changes whenever any record changes; drives folder sync.
+    private var syncKey: String {
+        all.map { "\($0.id)@\($0.updatedAt.timeIntervalSince1970)" }.joined(separator: ";")
     }
 
     private var reminderKey: String {
@@ -81,6 +88,7 @@ struct RootView: View {
         .sheet(item: $editor) { req in
             SubscriptionEditor(request: req)
                 .environment(rates)
+                .environment(cloud)
         }
         .task { await rates.refresh() }
         .task(id: all.isEmpty) {
@@ -92,6 +100,13 @@ struct RootView: View {
         .onAppear { Reminders.reschedule(all) }
         .onChange(of: reminderKey) { _, _ in Reminders.reschedule(all) }
         .onChange(of: tab) { _, _ in detailOpen = false }
+        .onChange(of: syncKey) { _, _ in
+            if cloud.mode == .local { FolderSync.shared.scheduleSync(context) }
+        }
+        .onChange(of: phase) { _, p in
+            // pull the other device's changes whenever the app comes to the front
+            if p == .active && cloud.mode == .local { FolderSync.shared.scheduleSync(context, delay: 0.3) }
+        }
     }
 }
 

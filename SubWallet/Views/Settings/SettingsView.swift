@@ -2,6 +2,7 @@ import SwiftUI
 import SwiftData
 import UIKit
 import UniformTypeIdentifiers
+import CloudKit
 
 struct SettingsView: View {
     let all: [Subscription]
@@ -9,6 +10,7 @@ struct SettingsView: View {
     let wide: Bool
 
     @Environment(RatesStore.self) private var rates
+    @Environment(CloudStatus.self) private var cloud
     @Environment(\.modelContext) private var context
     @Environment(\.colorScheme) private var scheme
     @Environment(\.openURL) private var openURL
@@ -23,6 +25,11 @@ struct SettingsView: View {
     @State private var spin = 0.0
     @State private var exporting = false
     @State private var importing = false
+    @State private var importKind: ImportKind = .backup
+
+    enum ImportKind { case backup, folder }
+
+    private var folder: FolderSync { FolderSync.shared }
     @State private var exportDoc = BackupDocument(data: Data())
     @State private var message: String?
     @State private var showArchived = false
@@ -53,6 +60,10 @@ struct SettingsView: View {
                 section("Currency")
                 currencyGroup
 
+                section("iCloud Sync")
+                syncGroup
+                noteText(syncNote)
+
                 section("Data")
                 dataGroup
                 note("Backups are JSON files you can keep in Files or iCloud Drive.")
@@ -73,8 +84,18 @@ struct SettingsView: View {
                       defaultFilename: "SubWallet-\(Date().formatted(.iso8601.year().month().day()))") { result in
             if case .success = result { Haptics.success() }
         }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
-            importBackup(result)
+        .fileImporter(isPresented: $importing, allowedContentTypes: importKind == .folder ? [.folder] : [.json]) { result in
+            switch importKind {
+            case .backup:
+                importBackup(result)
+            case .folder:
+                if case .success(let url) = result {
+                    folder.setFolder(url)
+                    Haptics.success()
+                    // pull every subscription already in iCloud right away
+                    Task { @MainActor in await folder.sync(context) }
+                }
+            }
         }
         .alert(Text(message ?? ""), isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("OK", role: .cancel) {}
@@ -113,6 +134,14 @@ struct SettingsView: View {
             .padding(.horizontal, 32)
             .padding(.top, 28)
             .padding(.bottom, 8)
+    }
+
+    private func noteText(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 13))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 32)
+            .padding(.top, 7)
     }
 
     private func note(_ key: LocalizedStringKey) -> some View {
@@ -450,6 +479,95 @@ struct SettingsView: View {
         return String(localized: "Updated \(u.formatted(date: .omitted, time: .shortened))")
     }
 
+    // MARK: - iCloud sync
+
+    private var cloudStatusText: String {
+        switch cloud.account {
+        case .some(.noAccount): return String(localized: "Sign in to iCloud")
+        case .some(.restricted), .some(.temporarilyUnavailable): return String(localized: "Unavailable")
+        default: break
+        }
+        if cloud.isSyncing { return String(localized: "Syncing…") }
+        if cloud.lastError != nil { return String(localized: "Waiting to sync") }
+        return String(localized: "On")
+    }
+
+    private var syncNote: String {
+        switch cloud.mode {
+        case .cloudKit:
+            var t = String(localized: "Subscriptions sync automatically with every iPhone and iPad signed in to the same Apple Account, including ones added on another device.")
+            if let d = cloud.lastSync { t += " " + String(localized: "Last synced \(d.formatted(.relative(presentation: .named))).") }
+            return t
+        case .local:
+            if !folder.isConfigured {
+                return String(localized: "This build isn’t signed with iCloud access, so SubWallet syncs through a folder in iCloud Drive. Choose the same folder on your iPhone and iPad; everything already in it is added automatically.")
+            }
+            var t = String(localized: "Use the same folder on every device. SubWallet syncs when it opens and after every change.")
+            if let err = folder.lastError {
+                t += " " + err
+            } else if let d = folder.lastSync {
+                t += " " + String(localized: "Last synced \(d.formatted(.relative(presentation: .named))).")
+                if folder.lastAdded > 0 {
+                    t += " " + (folder.lastAdded == 1 ? String(localized: "Added 1 subscription from iCloud.") : String(localized: "Added \(folder.lastAdded) subscriptions from iCloud."))
+                }
+            }
+            return t
+        }
+    }
+
+    private var syncGroup: some View {
+        group {
+            switch cloud.mode {
+            case .cloudKit:
+                row("icloud.fill", "#0A84FF", "iCloud", first: true) {
+                    if cloud.isSyncing { ProgressView().controlSize(.small) }
+                    Text(cloudStatusText).foregroundStyle(.secondary)
+                }
+            case .local:
+                row("folder.fill", "#0A84FF", "Sync Folder", first: true) {
+                    Text(folder.folderName ?? String(localized: "Not set"))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                if folder.isConfigured {
+                    Button {
+                        Haptics.tap()
+                        Task { @MainActor in await folder.sync(context) }
+                    } label: {
+                        row("arrow.triangle.2.circlepath.icloud", "#248A3D", "Sync Now") {
+                            if folder.isSyncing {
+                                ProgressView().controlSize(.small)
+                            }
+                        }
+                        .foregroundStyle(Theme.accent(scheme))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(folder.isSyncing)
+                    Button {
+                        Haptics.tap()
+                        folder.clearFolder()
+                    } label: {
+                        row("xmark.icloud", "#8E8E93", "Stop Syncing") { EmptyView() }
+                            .foregroundStyle(Theme.danger(scheme))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Button {
+                        importKind = .folder
+                        importing = true
+                    } label: {
+                        row("plus", "#248A3D", "Choose iCloud Drive Folder…") { EmptyView() }
+                            .foregroundStyle(Theme.accent(scheme))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
     // MARK: - Data
 
     private var dataGroup: some View {
@@ -477,7 +595,7 @@ struct SettingsView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            Button { importing = true } label: {
+            Button { importKind = .backup; importing = true } label: {
                 row("square.and.arrow.down", "#5856D6", "Import Backup") { EmptyView() }
                     .foregroundStyle(Theme.accent(scheme))
                     .contentShape(Rectangle())
@@ -573,12 +691,14 @@ struct ArchivedList: View {
                         Button("Restore") {
                             Haptics.success()
                             s.isArchived = false
+                            s.touch()
                             try? context.save()
                         }
                         .buttonStyle(.bordered)
                     }
                     .swipeActions {
                         Button(role: .destructive) {
+                            FolderSync.recordDeletion(s.id)
                             context.delete(s)
                             try? context.save()
                         } label: {

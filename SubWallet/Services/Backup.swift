@@ -25,6 +25,8 @@ struct BackupFile: Codable {
         var isArchived: Bool
         var notes: String
         var createdAt: Date
+        /// Present in sync files and newer backups.
+        var updatedAt: Date?
     }
 
     init(subscriptions: [Subscription]) {
@@ -32,8 +34,33 @@ struct BackupFile: Codable {
             Item(id: $0.id, name: $0.name, serviceID: $0.serviceID, price: $0.price, currency: $0.currency,
                  cycle: $0.cycleRaw, anchorDate: $0.anchorDate, category: $0.categoryRaw, colorHex: $0.colorHex,
                  paymentMethod: $0.paymentMethod, remindDays: $0.remindDays, isArchived: $0.isArchived,
-                 notes: $0.notes, createdAt: $0.createdAt)
+                 notes: $0.notes, createdAt: $0.createdAt, updatedAt: $0.updatedAt)
         }
+    }
+
+    /// Copies every field of an item onto a model (used by restore and sync).
+    static func apply(_ it: Item, to target: Subscription) {
+        target.name = it.name
+        target.serviceID = it.serviceID
+        target.price = it.price
+        target.currency = it.currency
+        target.cycleRaw = it.cycle
+        target.anchorDate = it.anchorDate
+        target.categoryRaw = it.category
+        target.colorHex = it.colorHex
+        target.paymentMethod = it.paymentMethod
+        target.remindDays = it.remindDays
+        target.isArchived = it.isArchived
+        target.notes = it.notes
+        target.createdAt = it.createdAt
+    }
+
+    static func makeModel(_ it: Item) -> Subscription {
+        let s = Subscription(id: it.id, name: it.name, price: it.price, currency: it.currency,
+                             cycle: BillingCycle.from(it.cycle), anchorDate: it.anchorDate,
+                             category: SubCategory.from(it.category), colorHex: it.colorHex)
+        apply(it, to: s)
+        return s
     }
 
     static func encoder() -> JSONEncoder {
@@ -57,28 +84,14 @@ struct BackupFile: Codable {
         var byID: [UUID: Subscription] = [:]
         for s in existing { byID[s.id] = s }
         for it in file.subscriptions {
-            let target: Subscription
             if let s = byID[it.id] {
-                target = s
+                apply(it, to: s)
+                s.touch()
             } else {
-                target = Subscription(id: it.id, name: it.name, price: it.price, currency: it.currency,
-                                      cycle: BillingCycle.from(it.cycle), anchorDate: it.anchorDate,
-                                      category: SubCategory.from(it.category), colorHex: it.colorHex)
-                context.insert(target)
+                let s = makeModel(it)
+                s.touch()
+                context.insert(s)
             }
-            target.name = it.name
-            target.serviceID = it.serviceID
-            target.price = it.price
-            target.currency = it.currency
-            target.cycleRaw = it.cycle
-            target.anchorDate = it.anchorDate
-            target.categoryRaw = it.category
-            target.colorHex = it.colorHex
-            target.paymentMethod = it.paymentMethod
-            target.remindDays = it.remindDays
-            target.isArchived = it.isArchived
-            target.notes = it.notes
-            target.createdAt = it.createdAt
         }
         try context.save()
         return file.subscriptions.count
