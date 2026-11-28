@@ -13,6 +13,8 @@ jobs:
   build:
     runs-on: macos-15
     timeout-minutes: 45
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -61,6 +63,18 @@ jobs:
           name: SubWallet-unsigned-ipa
           path: SubWallet-unsigned.ipa
           if-no-files-found: error
+
+      - name: Publish rolling pre-release (latest-ipa)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest-ipa --cleanup-tag -y --repo "$GITHUB_REPOSITORY" || true
+          gh release create latest-ipa SubWallet-unsigned.ipa \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --prerelease \
+            --title "SubWallet (unsigned) · build ${{ github.run_number }}" \
+            --notes "Unsigned IPA built from ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}. Sign it with your own certificate or a sideloading tool before installing."
 
       - name: Upload build log
         if: always()

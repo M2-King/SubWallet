@@ -83,6 +83,12 @@ struct RootView: View {
                 .environment(rates)
         }
         .task { await rates.refresh() }
+        .task(id: all.isEmpty) {
+            // ask for notification permission once there is something to remind about
+            guard !all.isEmpty, UserDefaults.standard.object(forKey: Prefs.notificationsOn) as? Bool ?? true else { return }
+            _ = await Reminders.requestPermission()
+            Reminders.reschedule(all)
+        }
         .onAppear { Reminders.reschedule(all) }
         .onChange(of: reminderKey) { _, _ in Reminders.reschedule(all) }
         .onChange(of: tab) { _, _ in detailOpen = false }
