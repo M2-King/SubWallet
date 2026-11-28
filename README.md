@@ -25,7 +25,7 @@ The IPA is unsigned. Sign it with your own certificate or a sideloading tool (Si
 SubWallet picks the sync method from how the IPA was signed:
 
 - **Signed with iCloud (CloudKit) access**: requires a paid Apple Developer account. Data syncs automatically through CloudKit, and everything already in iCloud is added on a new device the first time it launches. To set it up:
-  1. In the developer portal, create the iCloud container `iCloud.app.subwallet.SubWallet` (or your own).
+  1. In the developer portal, create the iCloud container `iCloud.app.subwallet.SubWallet`. You can use another name, but it must be `iCloud.<your bundle id>` or contain "SubWallet"; containers with any other name are ignored, because profiles from shared certificates often carry other apps' containers.
   2. Turn on iCloud (CloudKit) and Push Notifications for your App ID.
   3. Sign with a profile that includes them, using `SubWallet-iCloud.entitlements` from the release (edit the container id if you used your own).
 

@@ -26,10 +26,15 @@ enum SignedEntitlements {
         return found
     }()
 
-    /// The CloudKit container this build may use, if it was signed with iCloud (CloudKit) access.
+    /// The CloudKit container this build may use, if it was signed with iCloud (CloudKit) access
+    /// for SubWallet itself. Profiles from shared / third-party certificates often carry other
+    /// apps' containers; those are ignored so sync falls back to the iCloud Drive folder.
     static var cloudKitContainer: String? {
+        let bundle = Bundle.main.bundleIdentifier ?? ""
         guard let ids = values["com.apple.developer.icloud-container-identifiers"] as? [String],
-              let first = ids.first(where: { !$0.contains("*") }) else { return nil }
+              let first = ids.first(where: { id in
+                  !id.contains("*") && (id == "iCloud." + bundle || id.lowercased().contains("subwallet"))
+              }) else { return nil }
         let services = values["com.apple.developer.icloud-services"]
         let ok: Bool
         if let list = services as? [String] {
