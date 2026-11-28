@@ -204,3 +204,4 @@
 "This device only" = "仅本机";
 "Connected to %@" = "已连接 %@";
 "“This device only” means no other device has shown up through this storage yet. Your certificate grants it in a shared form, which may not sync between devices; if your other device has been open for a while and this doesn’t change, choose the same iCloud Drive folder on both devices." = "「仅本机」表示还没有其他设备通过这个存储连上来。你的证书给的是共享形式的存储，可能无法在设备间同步；如果另一台设备也打开过一阵子，这里还是没变化，就在两台设备上选同一个 iCloud 云盘文件夹。";
+"Recommended" = "推荐";

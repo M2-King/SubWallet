@@ -570,7 +570,8 @@ struct SettingsView: View {
                 }
                 row("folder.fill", "#5AC8FA", "Sync Folder", first: folder.automatic == nil) {
                     Text(folder.hasFolder ? (folder.folderName ?? "") + " · " + peerStatus(folder.folderPeers ?? [])
-                                          : (folder.automatic != nil ? String(localized: "Optional") : String(localized: "Not set")))
+                                          : (folder.automatic != nil && !autoPeers.isEmpty ? String(localized: "Optional")
+                                             : (folder.automatic != nil ? String(localized: "Recommended") : String(localized: "Not set"))))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
