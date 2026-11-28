@@ -1,0 +1,131 @@
+import SwiftUI
+import SwiftData
+
+enum AppTab: Int, CaseIterable, Hashable {
+    case wallet, stats, settings
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .wallet: return "Wallet"
+        case .stats: return "Stats"
+        case .settings: return "Settings"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .wallet: return "wallet.pass"
+        case .stats: return "chart.bar"
+        case .settings: return "slider.horizontal.3"
+        }
+    }
+}
+
+/// Opens the add / edit sheet.
+struct EditorRequest: Identifiable {
+    let id = UUID()
+    var category: SubCategory? = nil
+    var editing: UUID? = nil
+}
+
+struct RootView: View {
+    @Environment(RatesStore.self) private var rates
+    @Environment(\.modelContext) private var context
+    @Environment(\.colorScheme) private var scheme
+    @Query(sort: \Subscription.createdAt) private var all: [Subscription]
+    @AppStorage(Prefs.mainCurrency) private var mainCurrency = Prefs.defaultCurrency
+
+    @State private var tab: AppTab = .wallet
+    @State private var detailOpen = false
+    @State private var editor: EditorRequest?
+
+    private var infos: [SubInfo] {
+        all.filter { !$0.isArchived }.map { SubInfo($0, rates: rates, mainCurrency: mainCurrency) }
+    }
+
+    private var reminderKey: String {
+        all.map { "\($0.id)|\($0.anchorDate.timeIntervalSince1970)|\($0.cycleRaw)|\($0.remindDays)|\($0.price)|\($0.isArchived)|\($0.name)" }
+            .joined(separator: ";")
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let wide = geo.size.width >= 700
+            ZStack(alignment: wide ? .top : .bottom) {
+                Group {
+                    switch tab {
+                    case .wallet:
+                        WalletView(subs: infos, wide: wide, detailOpen: $detailOpen,
+                                   onAdd: { cat in editor = EditorRequest(category: cat) },
+                                   onEdit: { id in editor = EditorRequest(editing: id) })
+                    case .stats:
+                        StatsView(subs: infos, wide: wide)
+                    case .settings:
+                        SettingsView(all: all, subs: infos, wide: wide)
+                    }
+                }
+                .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 14)), removal: .opacity))
+                .id(tab)
+
+                TabBar(tab: $tab)
+                    .padding(.bottom, wide ? 0 : 2)
+                    .padding(.top, wide ? 2 : 0)
+                    .opacity(detailOpen ? 0 : 1)
+                    .offset(y: detailOpen ? (wide ? -90 : 100) : 0)
+                    .allowsHitTesting(!detailOpen)
+                    .animation(.spring(response: 0.5, dampingFraction: 0.85), value: detailOpen)
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .background(tab == .wallet ? Theme.walletBackground(scheme) : Theme.groupedBackground(scheme))
+        .sheet(item: $editor) { req in
+            SubscriptionEditor(request: req)
+                .environment(rates)
+        }
+        .task { await rates.refresh() }
+        .onAppear { Reminders.reschedule(all) }
+        .onChange(of: reminderKey) { _, _ in Reminders.reschedule(all) }
+        .onChange(of: tab) { _, _ in detailOpen = false }
+    }
+}
+
+/// Floating glass tab bar: bottom on iPhone, top on iPad.
+struct TabBar: View {
+    @Binding var tab: AppTab
+    @Environment(\.colorScheme) private var scheme
+    @Namespace private var ns
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(AppTab.allCases, id: \.self) { t in
+                Button {
+                    guard tab != t else { return }
+                    Haptics.tap()
+                    withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) { tab = t }
+                } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: t.symbol)
+                            .font(.system(size: 19, weight: .medium))
+                            .frame(height: 22)
+                        Text(t.title)
+                            .font(.system(size: 10.5, weight: .semibold))
+                    }
+                    .frame(width: 88, height: 52)
+                    .foregroundStyle(tab == t ? Theme.accent(scheme) : Color.primary)
+                    .background {
+                        if tab == t {
+                            Capsule()
+                                .fill(Color.primary.opacity(scheme == .dark ? 0.14 : 0.07))
+                                .matchedGeometryEffect(id: "pill", in: ns)
+                        }
+                    }
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(tab == t ? .isSelected : [])
+            }
+        }
+        .padding(5)
+        .glass(Capsule())
+    }
+}
