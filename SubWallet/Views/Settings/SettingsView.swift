@@ -1,8 +1,599 @@
 import SwiftUI
+import SwiftData
+import UIKit
+import UniformTypeIdentifiers
 
 struct SettingsView: View {
     let all: [Subscription]
     let subs: [SubInfo]
     let wide: Bool
-    var body: some View { Text("Settings") }
+
+    @Environment(RatesStore.self) private var rates
+    @Environment(\.modelContext) private var context
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.openURL) private var openURL
+    @AppStorage(Prefs.mainCurrency) private var mainCurrency = Prefs.defaultCurrency
+    @AppStorage(Prefs.notificationsOn) private var notificationsOn = true
+    @AppStorage(Prefs.defaultRemind) private var defaultRemind = 1
+    @AppStorage(Prefs.remindMinutes) private var remindMinutes = 9 * 60
+    @AppStorage(Prefs.appearance) private var appearance = "system"
+    @AppStorage(Prefs.haptics) private var haptics = true
+    @AppStorage(Prefs.appIcon) private var appIcon = "classic"
+
+    @State private var spin = 0.0
+    @State private var exporting = false
+    @State private var importing = false
+    @State private var exportDoc = BackupDocument(data: Data())
+    @State private var message: String?
+    @State private var showArchived = false
+    @State private var permissionDenied = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Settings")
+                    .font(.system(size: 34, weight: .bold))
+                    .tracking(-0.4)
+                    .padding(.horizontal, 20)
+
+                hero
+                    .padding(.horizontal, 16)
+                    .padding(.top, 14)
+
+                section("Reminders")
+                reminders
+
+                section("App Icon")
+                iconPicker
+
+                section("Appearance")
+                appearanceGroup
+                note("SubWallet follows your iPhone language. You can change it in Settings.")
+
+                section("Currency")
+                currencyGroup
+
+                section("Data")
+                dataGroup
+                note("Backups are JSON files you can keep in Files or iCloud Drive.")
+
+                Text("SubWallet 1.0 · Your data stays on this device")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 30)
+            }
+            .frame(maxWidth: wide ? 640 : .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity)
+            .padding(.top, wide ? 76 : 8)
+            .padding(.bottom, wide ? 40 : 110)
+        }
+        .background(Theme.groupedBackground(scheme))
+        .fileExporter(isPresented: $exporting, document: exportDoc, contentType: .json,
+                      defaultFilename: "SubWallet-\(Date().formatted(.iso8601.year().month().day()))") { result in
+            if case .success = result { Haptics.success() }
+        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
+            importBackup(result)
+        }
+        .alert(Text(message ?? ""), isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+            Button("OK", role: .cancel) {}
+        }
+        .alert(Text("Notifications are turned off"), isPresented: $permissionDenied) {
+            Button("Open Settings") {
+                if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Allow notifications for SubWallet in Settings to get renewal reminders.")
+        }
+        .sheet(isPresented: $showArchived) {
+            ArchivedList(all: all)
+        }
+        .onChange(of: notificationsOn) { _, on in
+            if on {
+                Task { @MainActor in
+                    let ok = await Reminders.requestPermission()
+                    if !ok { permissionDenied = true }
+                    Reminders.reschedule(all)
+                }
+            } else {
+                Reminders.reschedule(all)
+            }
+        }
+        .onChange(of: remindMinutes) { _, _ in Reminders.reschedule(all) }
+    }
+
+    // MARK: - Building blocks
+
+    private func section(_ key: LocalizedStringKey) -> some View {
+        Text(key)
+            .font(.system(size: 13))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 32)
+            .padding(.top, 28)
+            .padding(.bottom, 8)
+    }
+
+    private func note(_ key: LocalizedStringKey) -> some View {
+        Text(key)
+            .font(.system(size: 13))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 32)
+            .padding(.top, 7)
+    }
+
+    private func group<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        VStack(spacing: 0) { content() }
+            .background(Theme.cell(scheme), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .padding(.horizontal, 16)
+    }
+
+    private func iconSquare(_ symbol: String, _ hex: String) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: 29, height: 29)
+            .background(Color(hex: hex), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+    }
+
+    private func row<Trailing: View>(_ symbol: String, _ hex: String, _ title: LocalizedStringKey, first: Bool = false,
+                                     @ViewBuilder trailing: () -> Trailing) -> some View {
+        HStack(spacing: 14) {
+            iconSquare(symbol, hex)
+            HStack(spacing: 8) {
+                Text(title).lineLimit(1)
+                Spacer(minLength: 8)
+                trailing()
+            }
+            .frame(minHeight: 44)
+            .overlay(alignment: .top) {
+                if !first { Rectangle().fill(Color.primary.opacity(0.12)).frame(height: 0.5) }
+            }
+            .padding(.trailing, 16)
+        }
+        .padding(.leading, 16)
+        .font(.system(size: 17))
+    }
+
+    // MARK: - Hero
+
+    private var hero: some View {
+        let top = subs.sorted { $0.monthly > $1.monthly }.prefix(5)
+        return ZStack(alignment: .topLeading) {
+            CardBackground(hex: "#1F2A44")
+            HStack(spacing: 12) {
+                Image(AppIconChoice.from(appIcon).preview)
+                    .resizable()
+                    .frame(width: 40, height: 40)
+                    .clipShape(RoundedRectangle(cornerRadius: 9.5, style: .continuous))
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("SubWallet").font(.system(size: 17, weight: .semibold))
+                    Text(subs.count == 1 ? String(localized: "1 active subscription") : String(localized: "\(subs.count) active subscriptions"))
+                        .font(.system(size: 13))
+                        .foregroundStyle(.white.opacity(0.78))
+                }
+            }
+            .padding(.leading, 20)
+            .padding(.top, 18)
+
+            Label("On this device", systemImage: "lock.fill")
+                .font(.system(size: 12))
+                .foregroundStyle(.white.opacity(0.9))
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(.white.opacity(0.14), in: Capsule())
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.trailing, 16)
+                .padding(.top, 18)
+
+            VStack(alignment: .leading, spacing: 0) {
+                Spacer()
+                Text("This month").font(.system(size: 13)).foregroundStyle(.white.opacity(0.78))
+                Text(Fmt.money(Aggregate.totalMonthly(subs), mainCurrency))
+                    .font(.system(size: 32, weight: .bold))
+                    .tracking(-0.8)
+                    .contentTransition(.numericText())
+            }
+            .padding(.leading, 20)
+            .padding(.bottom, 18)
+
+            HStack(spacing: -9) {
+                ForEach(Array(top.enumerated()), id: \.element.id) { k, s in
+                    ServiceIcon(serviceID: s.serviceID, name: s.name, tileHex: s.colorHex, size: 30)
+                        .overlay(RoundedRectangle(cornerRadius: 30 * 0.235, style: .continuous).strokeBorder(.white.opacity(0.9), lineWidth: 2))
+                        .zIndex(Double(10 - k))
+                }
+            }
+            .environment(\.layoutDirection, .rightToLeft)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            .padding(.trailing, 18)
+            .padding(.bottom, 22)
+        }
+        .foregroundStyle(.white)
+        .frame(height: 190)
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .shadow(color: .black.opacity(scheme == .dark ? 0.5 : 0.16), radius: 14, y: 8)
+    }
+
+    // MARK: - Reminders
+
+    private var previewSub: SubInfo? {
+        let sorted = subs.sorted { $0.daysLeft < $1.daysLeft }
+        return sorted.first { $0.daysLeft >= max(0, defaultRemind) } ?? sorted.first
+    }
+
+    private var reminders: some View {
+        let s = previewSub
+        let fire = s.map { Reminders.fireDate(renewal: $0.next, days: defaultRemind, minutes: remindMinutes, cal: .current) } ?? Date()
+        return VStack(spacing: 0) {
+            ZStack {
+                LinearGradient(colors: [Color(hex: "#3A2350"), Color(hex: "#1F2A44")], startPoint: .topLeading, endPoint: .bottomTrailing)
+                RadialGradient(colors: [Color(hex: "#8E2C48"), .clear], center: .topLeading, startRadius: 0, endRadius: 260)
+                RadialGradient(colors: [Color(hex: "#2E5B85"), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 260)
+                VStack(spacing: 0) {
+                    Text(fire.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
+                        .font(.system(size: 14, weight: .semibold))
+                    Text(lockTime(fire))
+                        .font(.system(size: 58, weight: .bold, design: .rounded))
+                        .tracking(-1.5)
+                }
+                .foregroundStyle(.white.opacity(0.92))
+                .frame(maxHeight: .infinity, alignment: .top)
+                .padding(.top, 16)
+
+                if let s {
+                    HStack(spacing: 10) {
+                        Image(AppIconChoice.from(appIcon).preview)
+                            .resizable()
+                            .frame(width: 34, height: 34)
+                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        VStack(alignment: .leading, spacing: 1) {
+                            HStack {
+                                Text(Reminders.title(name: s.name, daysBefore: max(0, defaultRemind)))
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .lineLimit(1)
+                                Spacer(minLength: 4)
+                                Text("now").font(.system(size: 13)).foregroundStyle(.secondary)
+                            }
+                            Text(Reminders.body(amount: Fmt.money(s.price, s.currency), date: s.next))
+                                .font(.system(size: 13))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        ServiceIcon(serviceID: s.serviceID, name: s.name, tileHex: s.colorHex, size: 34)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 11)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .padding(12)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .opacity(notificationsOn && defaultRemind >= 0 ? 1 : 0)
+                    .offset(y: notificationsOn && defaultRemind >= 0 ? 0 : 16)
+                    .scaleEffect(notificationsOn && defaultRemind >= 0 ? 1 : 0.94)
+                    .animation(.spring(response: 0.45, dampingFraction: 0.8), value: notificationsOn)
+                    .animation(.spring(response: 0.45, dampingFraction: 0.8), value: defaultRemind)
+                }
+                if !notificationsOn {
+                    Text("Notifications are off")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.9))
+                        .frame(maxHeight: .infinity, alignment: .bottom)
+                        .padding(.bottom, 34)
+                        .transition(.opacity)
+                }
+            }
+            .frame(height: 196)
+            .clipped()
+            .animation(.easeOut(duration: 0.25), value: notificationsOn)
+
+            row("bell.fill", "#E0352B", "Notifications", first: true) {
+                Toggle("", isOn: $notificationsOn).labelsHidden()
+            }
+            row("calendar", "#E07A00", "Remind Me") {
+                Picker("", selection: $defaultRemind) {
+                    Text("On the day").tag(0)
+                    Text("1 day before").tag(1)
+                    Text("3 days before").tag(3)
+                    Text("7 days before").tag(7)
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+            }
+            row("clock.fill", "#E07A00", "Reminder Time") {
+                DatePicker("", selection: Binding(get: {
+                    Calendar.current.date(bySettingHour: remindMinutes / 60, minute: remindMinutes % 60, second: 0, of: Date()) ?? Date()
+                }, set: { d in
+                    let c = Calendar.current.dateComponents([.hour, .minute], from: d)
+                    remindMinutes = (c.hour ?? 9) * 60 + (c.minute ?? 0)
+                }), displayedComponents: .hourAndMinute)
+                .labelsHidden()
+            }
+        }
+        .background(Theme.cell(scheme))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(.horizontal, 16)
+    }
+
+    private func lockTime(_ d: Date) -> String {
+        // lock screen shows the time without the AM/PM marker
+        d.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute(.twoDigits))
+    }
+
+    // MARK: - App icon
+
+    private var iconPicker: some View {
+        HStack(spacing: 8) {
+            ForEach(AppIconChoice.allCases) { choice in
+                let on = AppIconChoice.from(appIcon) == choice
+                Button {
+                    guard !on else { return }
+                    Haptics.tap()
+                    appIcon = choice.rawValue
+                    choice.apply()
+                } label: {
+                    VStack(spacing: 8) {
+                        Image(choice.preview)
+                            .resizable()
+                            .frame(width: 60, height: 60)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5))
+                            .padding(3)
+                            .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous).strokeBorder(on ? Theme.accent(scheme) : .clear, lineWidth: 2.5))
+                            .scaleEffect(on ? 1 : 0.94)
+                            .animation(.spring(response: 0.4, dampingFraction: 0.7), value: on)
+                        Text(choice.title)
+                            .font(.system(size: 12, weight: on ? .semibold : .regular))
+                            .foregroundStyle(on ? Theme.accent(scheme) : Color.primary)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(.vertical, 14)
+        .padding(.horizontal, 8)
+        .background(Theme.cell(scheme), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(.horizontal, 16)
+    }
+
+    // MARK: - Appearance
+
+    private var appearanceGroup: some View {
+        group {
+            Picker("Appearance", selection: $appearance) {
+                Label("Auto", systemImage: "circle.lefthalf.filled").tag("system")
+                Label("Light", systemImage: "sun.max").tag("light")
+                Label("Dark", systemImage: "moon").tag("dark")
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .onChange(of: appearance) { _, _ in Haptics.tap() }
+            row("iphone.radiowaves.left.and.right", "#5856D6", "Haptics") {
+                Toggle("", isOn: $haptics).labelsHidden()
+            }
+            Button {
+                if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+            } label: {
+                row("globe", "#0A66E0", "Language") {
+                    Text(Locale.current.localizedString(forIdentifier: Locale.preferredLanguages.first ?? "en") ?? "English")
+                        .foregroundStyle(.secondary)
+                    Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    // MARK: - Currency
+
+    private var rateChips: [String] {
+        let picks = ["USD", "EUR", "GBP", "CNY", "JPY", "MYR"].filter { $0 != mainCurrency }.prefix(4)
+        return picks.map { code in
+            let v = rates.convert(1, from: code, to: mainCurrency)
+            let s = v < 0.1 ? String(format: "%.4f", v) : String(format: "%.2f", v)
+            return "1 \(code) = \(Fmt.symbol(mainCurrency).trimmingCharacters(in: .whitespaces))\(s)"
+        }
+    }
+
+    private var currencyGroup: some View {
+        group {
+            row("dollarsign.circle.fill", "#248A3D", "Main Currency", first: true) {
+                Picker("", selection: $mainCurrency) {
+                    ForEach(RatesStore.supported, id: \.self) { code in
+                        Text("\(code) · \(Fmt.currencyName(code))").tag(code)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+            }
+            row("arrow.triangle.2.circlepath", "#0A66E0", "Exchange Rates") {
+                Button {
+                    Haptics.tap()
+                    withAnimation(.easeInOut(duration: 0.6)) { spin += 360 }
+                    Task { await rates.refresh(force: true) }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(ratesLabel).foregroundStyle(.secondary).lineLimit(1)
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Theme.accent(scheme))
+                            .rotationEffect(.degrees(spin))
+                    }
+                    .font(.system(size: 15))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("Refresh rates"))
+            }
+            FlowLayout(spacing: 8, lineSpacing: 8) {
+                ForEach(rateChips, id: \.self) { chip in
+                    Text(chip)
+                        .font(.system(size: 13).monospacedDigit())
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Theme.fill(scheme), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+            }
+            .padding(.leading, 59)
+            .padding(.trailing, 16)
+            .padding(.top, 4)
+            .padding(.bottom, 14)
+        }
+    }
+
+    private var ratesLabel: String {
+        if rates.isLoading { return String(localized: "Updating…") }
+        guard let u = rates.updatedAt else { return String(localized: "Offline rates") }
+        return String(localized: "Updated \(u.formatted(date: .omitted, time: .shortened))")
+    }
+
+    // MARK: - Data
+
+    private var dataGroup: some View {
+        let archivedCount = all.filter(\.isArchived).count
+        return group {
+            row("tag.fill", "#8E44AD", "Categories", first: true) {
+                Text("\(SubCategory.allCases.count)").foregroundStyle(.secondary)
+            }
+            Button { showArchived = true } label: {
+                row("archivebox.fill", "#6E6E73", "Archived") {
+                    Text("\(archivedCount)").foregroundStyle(.secondary)
+                    Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Button {
+                if let data = try? BackupFile.encoder().encode(BackupFile(subscriptions: all)) {
+                    exportDoc = BackupDocument(data: data)
+                    exporting = true
+                }
+            } label: {
+                row("square.and.arrow.up", "#248A3D", "Export Backup (JSON)") { EmptyView() }
+                    .foregroundStyle(Theme.accent(scheme))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Button { importing = true } label: {
+                row("square.and.arrow.down", "#5856D6", "Import Backup") { EmptyView() }
+                    .foregroundStyle(Theme.accent(scheme))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func importBackup(_ result: Result<URL, Error>) {
+        switch result {
+        case .success(let url):
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let data = try Data(contentsOf: url)
+                let n = try BackupFile.restore(data, into: context)
+                Haptics.success()
+                message = n == 1 ? String(localized: "Imported 1 subscription.") : String(localized: "Imported \(n) subscriptions.")
+            } catch {
+                Haptics.warning()
+                message = String(localized: "This file is not a SubWallet backup.")
+            }
+        case .failure:
+            break
+        }
+    }
+}
+
+/// Alternate app icons.
+enum AppIconChoice: String, CaseIterable, Identifiable {
+    case classic, graphite, paper, night
+
+    var id: String { rawValue }
+
+    static func from(_ raw: String) -> AppIconChoice { AppIconChoice(rawValue: raw) ?? .classic }
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .classic: return "Classic"
+        case .graphite: return "Graphite"
+        case .paper: return "Paper"
+        case .night: return "Night"
+        }
+    }
+
+    var preview: String {
+        switch self {
+        case .classic: return "IconPreview-Classic"
+        case .graphite: return "IconPreview-Graphite"
+        case .paper: return "IconPreview-Paper"
+        case .night: return "IconPreview-Night"
+        }
+    }
+
+    var iconName: String? {
+        switch self {
+        case .classic: return nil
+        case .graphite: return "AppIcon-Graphite"
+        case .paper: return "AppIcon-Paper"
+        case .night: return "AppIcon-Night"
+        }
+    }
+
+    func apply() {
+        guard UIApplication.shared.supportsAlternateIcons else { return }
+        UIApplication.shared.setAlternateIconName(iconName) { _ in }
+    }
+}
+
+/// Archived subscriptions: restore or delete.
+struct ArchivedList: View {
+    let all: [Subscription]
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var context
+
+    var body: some View {
+        let archived = all.filter(\.isArchived)
+        NavigationStack {
+            List {
+                if archived.isEmpty {
+                    Text("Nothing archived").foregroundStyle(.secondary)
+                }
+                ForEach(archived) { s in
+                    HStack(spacing: 12) {
+                        ServiceIcon(serviceID: s.serviceID, name: s.name, tileHex: s.colorHex, size: 34)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(s.name)
+                            Text(Fmt.money(s.price, s.currency) + " " + s.cycle.per)
+                                .font(.system(size: 13))
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Restore") {
+                            Haptics.success()
+                            s.isArchived = false
+                            try? context.save()
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    .swipeActions {
+                        Button(role: .destructive) {
+                            context.delete(s)
+                            try? context.save()
+                        } label: {
+                            Label("Delete", systemImage: "trash")
+                        }
+                    }
+                }
+            }
+            .navigationTitle(Text("Archived"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+    }
 }
