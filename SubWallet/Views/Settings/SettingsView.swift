@@ -587,8 +587,12 @@ struct SettingsView: View {
                     .buttonStyle(.plain)
                 } else {
                     Button {
-                        importKind = .folder
-                        importing = true
+                        FolderPicker.present { url in
+                            folder.setFolder(url)
+                            Haptics.success()
+                            // pull every subscription already in iCloud right away
+                            Task { @MainActor in await folder.sync(context) }
+                        }
                     } label: {
                         row("plus", "#248A3D", "Choose iCloud Drive Folder…") { EmptyView() }
                             .foregroundStyle(Theme.accent(scheme))
