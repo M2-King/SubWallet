@@ -106,6 +106,15 @@ struct RootView: View {
         .onChange(of: syncKey) { _, _ in
             if cloud.mode == .local { FolderSync.shared.scheduleSync(context) }
         }
+        .task(id: phase) {
+            // while open, keep checking the shared folder / store for the other device's changes
+            guard phase == .active, cloud.mode == .local else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                if Task.isCancelled { break }
+                if FolderSync.shared.isConfigured { await FolderSync.shared.sync(context) }
+            }
+        }
         .onChange(of: phase) { _, p in
             // pull the other device's changes whenever the app comes to the front
             if p == .active && cloud.mode == .local { FolderSync.shared.scheduleSync(context, delay: 0.3) }
