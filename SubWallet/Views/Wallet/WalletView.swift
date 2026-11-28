@@ -612,6 +612,7 @@ struct DetailContent: View {
         VStack(spacing: 14) {
             VStack(spacing: 0) {
                 row("Next charge", Fmt.long(sub.next), first: true)
+                row("Start date", Fmt.long(sub.anchorDate))
                 row("Amount", amount)
                 HStack(spacing: 12) {
                     Text("This cycle")

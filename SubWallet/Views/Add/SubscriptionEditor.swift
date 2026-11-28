@@ -28,7 +28,8 @@ struct SubscriptionEditor: View {
         var priceText = ""
         var currency = "USD"
         var cycle: BillingCycle = .month
-        var next = Calendar.current.startOfDay(for: Date())
+        /// First billing date; every later charge is derived from it.
+        var start = Calendar.current.startOfDay(for: Date())
         var category: SubCategory = .ent
         var colorHex = "#1F1F21"
         var payment = ""
@@ -111,7 +112,7 @@ struct SubscriptionEditor: View {
             draft.priceText = Self.priceString(s.price)
             draft.currency = s.currency
             draft.cycle = s.cycle
-            draft.next = Billing.next(anchor: s.anchorDate, cycle: s.cycle)
+            draft.start = Calendar.current.startOfDay(for: s.anchorDate)
             draft.category = s.category
             draft.colorHex = s.colorHex
             draft.payment = s.paymentMethod
@@ -152,7 +153,7 @@ struct SubscriptionEditor: View {
             s.price = price
             s.currency = draft.currency
             s.cycle = draft.cycle
-            if Billing.next(anchor: s.anchorDate, cycle: draft.cycle) != draft.next { s.anchorDate = draft.next }
+            s.anchorDate = draft.start
             s.category = draft.category
             s.colorHex = draft.colorHex
             s.paymentMethod = draft.payment
@@ -160,7 +161,7 @@ struct SubscriptionEditor: View {
             s.notes = draft.notes
         } else {
             let s = Subscription(name: name, serviceID: draft.serviceID, price: price, currency: draft.currency,
-                                 cycle: draft.cycle, anchorDate: draft.next, category: draft.category,
+                                 cycle: draft.cycle, anchorDate: draft.start, category: draft.category,
                                  colorHex: draft.colorHex, paymentMethod: draft.payment, remindDays: draft.remind,
                                  notes: draft.notes)
             context.insert(s)
@@ -330,7 +331,7 @@ struct SubscriptionEditor: View {
     private var preview: SubInfo {
         let s = Subscription(name: draft.name.isEmpty ? String(localized: "Subscription name") : draft.name,
                              serviceID: draft.serviceID, price: draft.price ?? 0, currency: draft.currency,
-                             cycle: draft.cycle, anchorDate: draft.next, category: draft.category, colorHex: draft.colorHex,
+                             cycle: draft.cycle, anchorDate: draft.start, category: draft.category, colorHex: draft.colorHex,
                              paymentMethod: draft.payment, remindDays: draft.remind)
         return SubInfo(s, rates: rates, mainCurrency: mainCurrency)
     }
@@ -367,7 +368,12 @@ struct SubscriptionEditor: View {
                 Picker("Billing cycle", selection: $draft.cycle) {
                     ForEach(BillingCycle.allCases) { c in Text(c.name).tag(c) }
                 }
-                DatePicker("Next charge", selection: $draft.next, displayedComponents: .date)
+                DatePicker("Start date", selection: $draft.start, displayedComponents: .date)
+                LabeledContent("Next charge") {
+                    let next = Billing.next(anchor: draft.start, cycle: draft.cycle)
+                    Text("\(Fmt.long(next)) · \(Fmt.inDays(Billing.days(from: Billing.today(), to: next)))")
+                        .foregroundStyle(.secondary)
+                }
             }
 
             Section("Category") {
