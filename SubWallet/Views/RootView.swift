@@ -97,7 +97,10 @@ struct RootView: View {
             _ = await Reminders.requestPermission()
             Reminders.reschedule(all)
         }
-        .onAppear { Reminders.reschedule(all) }
+        .onAppear {
+            Reminders.reschedule(all)
+            if cloud.mode == .local { FolderSync.shared.startAutomatic(context) }
+        }
         .onChange(of: reminderKey) { _, _ in Reminders.reschedule(all) }
         .onChange(of: tab) { _, _ in detailOpen = false }
         .onChange(of: syncKey) { _, _ in

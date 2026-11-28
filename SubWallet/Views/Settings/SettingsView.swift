@@ -33,6 +33,7 @@ struct SettingsView: View {
     @State private var exportDoc = BackupDocument(data: Data())
     @State private var message: String?
     @State private var showArchived = false
+    @State private var showSigning = false
     @State private var permissionDenied = false
 
     var body: some View {
@@ -110,6 +111,9 @@ struct SettingsView: View {
         }
         .sheet(isPresented: $showArchived) {
             ArchivedList(all: all)
+        }
+        .sheet(isPresented: $showSigning) {
+            SigningDetails(mode: cloud.mode, automatic: folder.automatic)
         }
         .onChange(of: notificationsOn) { _, on in
             if on {
@@ -499,6 +503,21 @@ struct SettingsView: View {
             if let d = cloud.lastSync { t += " " + String(localized: "Last synced \(d.formatted(.relative(presentation: .named))).") }
             return t
         case .local:
+            if let auto = folder.automatic {
+                var t: String
+                switch auto {
+                case .keyValue:
+                    t = String(localized: "Syncing automatically through iCloud key-value storage, which this build was signed with. Every iPhone and iPad on the same Apple Account gets the same subscriptions.")
+                case .documents:
+                    t = String(localized: "Syncing automatically through this app’s iCloud Documents container, which this build was signed with. Every iPhone and iPad on the same Apple Account gets the same subscriptions.")
+                }
+                if let err = folder.lastError {
+                    t += " " + err
+                } else if let d = folder.lastSync {
+                    t += " " + String(localized: "Last synced \(d.formatted(.relative(presentation: .named))).")
+                }
+                return t
+            }
             if !folder.isConfigured {
                 return String(localized: "This build isn’t signed with iCloud access, so SubWallet syncs through a folder in iCloud Drive. Choose the same folder on your iPhone and iPad; everything already in it is added automatically.")
             }
@@ -523,6 +542,22 @@ struct SettingsView: View {
                     if cloud.isSyncing { ProgressView().controlSize(.small) }
                     Text(cloudStatusText).foregroundStyle(.secondary)
                 }
+            case .local where folder.automatic != nil:
+                row("icloud.fill", "#0A84FF", "iCloud", first: true) {
+                    if folder.isSyncing { ProgressView().controlSize(.small) }
+                    Text(folder.lastError == nil ? String(localized: "On") : String(localized: "Waiting to sync"))
+                        .foregroundStyle(.secondary)
+                }
+                Button {
+                    Haptics.tap()
+                    Task { @MainActor in await folder.sync(context) }
+                } label: {
+                    row("arrow.triangle.2.circlepath.icloud", "#248A3D", "Sync Now") { EmptyView() }
+                        .foregroundStyle(Theme.accent(scheme))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(folder.isSyncing)
             case .local:
                 row("folder.fill", "#0A84FF", "Sync Folder", first: true) {
                     Text(folder.folderName ?? String(localized: "Not set"))
@@ -565,6 +600,13 @@ struct SettingsView: View {
                     .buttonStyle(.plain)
                 }
             }
+            Button { showSigning = true } label: {
+                row("checkmark.seal.fill", "#6E6E73", "Signing Details") {
+                    Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         }
     }
 
@@ -714,6 +756,79 @@ struct ArchivedList: View {
                     Button("Done") { dismiss() }
                 }
             }
+        }
+    }
+}
+
+/// What the installed build was signed with, so sync problems can be diagnosed.
+struct SigningDetails: View {
+    let mode: SyncMode
+    let automatic: FolderSync.AutoSync?
+    @Environment(\.dismiss) private var dismiss
+    @State private var copied = false
+
+    private var method: String {
+        switch mode {
+        case .cloudKit(let id): return "CloudKit (\(id))"
+        case .local:
+            switch automatic {
+            case .some(.keyValue(let id)): return String(localized: "iCloud key-value storage") + " (\(id))"
+            case .some(.documents(let id)): return String(localized: "iCloud Documents") + " (\(id))"
+            case .none: return String(localized: "iCloud Drive folder you choose")
+            }
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    LabeledContent("Sync method", value: method)
+                }
+                Section {
+                    item("Bundle ID", SignedEntitlements.bundleID)
+                    item("Team ID", SignedEntitlements.teamID)
+                    item("App Groups", SignedEntitlements.appGroups)
+                    item("iCloud containers", SignedEntitlements.iCloudContainers)
+                    item("iCloud services", SignedEntitlements.iCloudServices)
+                    item("iCloud Documents", SignedEntitlements.documentContainers)
+                    item("iCloud key-value store", SignedEntitlements.keyValueStore)
+                    item("Push", SignedEntitlements.pushEnvironment)
+                } header: {
+                    Text("Entitlements in this signature")
+                } footer: {
+                    Text("Automatic iCloud sync needs one of: an iCloud container with CloudKit, an iCloud Documents container, or an iCloud key-value store. If your signing tool has an iCloud option, turn it on and sign again.")
+                }
+                Section {
+                    Button(copied ? String(localized: "Copied") : String(localized: "Copy Details")) {
+                        UIPasteboard.general.string = "Sync method: \(method)\n" + SignedEntitlements.report
+                        Haptics.success()
+                        copied = true
+                    }
+                }
+            }
+            .navigationTitle(Text("Signing Details"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+    }
+
+    private func item(_ key: LocalizedStringKey, _ value: String?) -> some View {
+        LabeledContent(key) {
+            Text(value ?? "—").foregroundStyle(.secondary).textSelection(.enabled)
+        }
+    }
+
+    private func item(_ key: LocalizedStringKey, _ values: [String]) -> some View {
+        LabeledContent(key) {
+            Text(values.isEmpty ? "—" : values.joined(separator: "\n"))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.trailing)
+                .textSelection(.enabled)
         }
     }
 }

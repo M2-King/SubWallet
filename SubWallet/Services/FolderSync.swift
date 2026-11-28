@@ -2,9 +2,11 @@ import Foundation
 import SwiftData
 import Observation
 
-/// Sync for builds without iCloud entitlements: every device reads and writes one JSON file
-/// in a folder the user picks in iCloud Drive. Records merge by id (newest `updatedAt` wins)
-/// and deletions travel as tombstones, so iPhone and iPad converge on the same list.
+/// Sync for builds without a CloudKit container. Every device reads and writes one JSON
+/// document through the best channel the signature allows:
+/// iCloud key-value storage or the app's iCloud Documents container (both automatic),
+/// otherwise a folder the user picks in iCloud Drive. Records merge by id (newest
+/// `updatedAt` wins) and deletions travel as tombstones, so iPhone and iPad converge.
 @Observable
 final class FolderSync {
     static let shared = FolderSync()
@@ -17,14 +19,57 @@ final class FolderSync {
     /// Records added from the folder in the last sync (for the status line).
     private(set) var lastAdded = 0
 
+    /// Automatic channel chosen from the signature, if any.
+    enum AutoSync: Equatable {
+        case keyValue(String)
+        case documents(String)
+    }
+    private(set) var automatic: AutoSync?
+
     @ObservationIgnored private var pending: Task<Void, Never>?
+    @ObservationIgnored private var documentsURL: URL?
+    @ObservationIgnored private var kvObserver: NSObjectProtocol?
+    @ObservationIgnored private var started = false
+    private static let kvKey = "subwallet.sync.v1"
 
     private let bookmarkKey = "sync.folder.bookmark"
     private let nameKey = "sync.folder.name"
     private let lastKey = "sync.folder.last"
     private static let tombKey = "sync.tombstones"
 
-    var isConfigured: Bool { folderName != nil }
+    var isConfigured: Bool { automatic != nil || folderName != nil }
+
+    // MARK: - Automatic channels
+
+    /// Picks iCloud key-value storage or the iCloud Documents container when the signature has them.
+    @MainActor
+    func startAutomatic(_ context: ModelContext) {
+        guard !started else { return }
+        started = true
+        if let kv = SignedEntitlements.usableKeyValueStore {
+            automatic = .keyValue(kv)
+            kvObserver = NotificationCenter.default.addObserver(forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification,
+                                                                object: NSUbiquitousKeyValueStore.default, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.scheduleSync(context, delay: 0.2) }
+            }
+            NSUbiquitousKeyValueStore.default.synchronize()
+            scheduleSync(context, delay: 0.3)
+            return
+        }
+        if let id = SignedEntitlements.documentContainer {
+            Task.detached(priority: .utility) { [weak self] in
+                // may block while iCloud sets the container up, so stay off the main thread
+                let url = FileManager.default.url(forUbiquityContainerIdentifier: id)?.appendingPathComponent("Documents", isDirectory: true)
+                if let url { try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true) }
+                await MainActor.run {
+                    guard let self, let url else { return }
+                    self.documentsURL = url
+                    self.automatic = .documents(id)
+                    self.scheduleSync(context, delay: 0.2)
+                }
+            }
+        }
+    }
 
     private init() {
         let d = UserDefaults.standard
@@ -157,16 +202,56 @@ final class FolderSync {
         }
     }
 
+    private enum Transport {
+        case keyValue
+        case file(URL)
+    }
+
+    private static func readKeyValue() -> ReadResult {
+        let kvs = NSUbiquitousKeyValueStore.default
+        kvs.synchronize()
+        guard let data = kvs.data(forKey: kvKey) else { return .missing }
+        do { return .ok(try BackupFile.decoder().decode(SyncFile.self, from: data)) } catch { return .unreadable(error.localizedDescription) }
+    }
+
+    private static func writeKeyValue(_ file: SyncFile) -> String? {
+        let e = JSONEncoder()
+        e.dateEncodingStrategy = .iso8601
+        guard let data = try? e.encode(file) else { return "encode" }
+        guard data.count < 1_000_000 else { return String(localized: "Too many subscriptions for iCloud key-value sync.") }
+        let kvs = NSUbiquitousKeyValueStore.default
+        kvs.set(data, forKey: kvKey)
+        kvs.synchronize()
+        return nil
+    }
+
     @MainActor
     func sync(_ context: ModelContext) async {
-        guard !isSyncing, let folder = resolveFolder() else { return }
+        guard !isSyncing else { return }
+        let transport: Transport
+        var scopedFolder: URL?
+        if case .some(.keyValue) = automatic {
+            transport = .keyValue
+        } else if automatic != nil, let docs = documentsURL {
+            transport = .file(docs.appendingPathComponent(FolderSync.fileName))
+        } else if let folder = resolveFolder() {
+            transport = .file(folder.appendingPathComponent(FolderSync.fileName))
+            scopedFolder = folder
+        } else {
+            return
+        }
         isSyncing = true
         defer { isSyncing = false }
-        let scoped = folder.startAccessingSecurityScopedResource()
-        defer { if scoped { folder.stopAccessingSecurityScopedResource() } }
-        let fileURL = folder.appendingPathComponent(FolderSync.fileName)
+        let scoped = scopedFolder?.startAccessingSecurityScopedResource() ?? false
+        defer { if scoped { scopedFolder?.stopAccessingSecurityScopedResource() } }
 
-        let readResult = await Task.detached(priority: .utility) { FolderSync.read(fileURL) }.value
+        let readResult: ReadResult
+        switch transport {
+        case .keyValue:
+            readResult = FolderSync.readKeyValue()
+        case .file(let url):
+            readResult = await Task.detached(priority: .utility) { FolderSync.read(url) }.value
+        }
         var remote: SyncFile?
         switch readResult {
         case .missing:
@@ -174,7 +259,7 @@ final class FolderSync {
         case .ok(let f):
             remote = f
         case .unreadable(let msg):
-            // never overwrite a file we could not read (it may still be downloading)
+            // never overwrite something we could not read (it may still be downloading)
             lastError = msg
             return
         }
@@ -212,13 +297,20 @@ final class FolderSync {
         try? context.save()
         FolderSync.saveTombstones(tombs)
 
-        // write back only when something differs from what is on disk
+        // write back only when something differs from what is stored
         let merged = byID.values.sorted { $0.createdAt < $1.createdAt }
         let items = BackupFile(subscriptions: merged).subscriptions
         let deleted = tombs.map { Tombstone(id: $0.key, at: $0.value) }.sorted { $0.at < $1.at }
         if FolderSync.signature(items, deleted) != remote.map({ FolderSync.signature($0.subscriptions, $0.deleted) }) {
             let out = SyncFile(updatedAt: Date(), subscriptions: items, deleted: deleted)
-            if let err = await Task.detached(priority: .utility, operation: { FolderSync.write(out, to: fileURL) }).value {
+            let err: String?
+            switch transport {
+            case .keyValue:
+                err = FolderSync.writeKeyValue(out)
+            case .file(let url):
+                err = await Task.detached(priority: .utility, operation: { FolderSync.write(out, to: url) }).value
+            }
+            if let err {
                 lastError = err
                 return
             }

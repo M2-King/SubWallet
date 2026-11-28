@@ -30,6 +30,8 @@ SubWallet picks the sync method from how the IPA was signed:
   3. Sign with a profile that includes them, using `SubWallet-iCloud.entitlements` from the release (edit the container id if you used your own).
 
   The app reads its own signature at launch and uses whichever container you signed it with.
+- **Signed with iCloud Documents or iCloud key-value storage** (some signing tools add these): syncs automatically through that channel, with no setup.
+- **Settings → iCloud Sync → Signing Details** lists what the installed build was signed with (App Groups, iCloud containers, services, push), with a button to copy it.
 - **Any other signing** (free Apple ID, sideloading tools, third-party certificates): open Settings → iCloud Sync → **Choose iCloud Drive Folder…**, and pick the same folder on each device. SubWallet keeps a `SubWallet Sync.json` file there and merges it when the app opens and after every change. Everything already in the folder is added automatically. Within each record, the newest edit wins, and deletions sync too.
 
 ## Building locally

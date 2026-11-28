@@ -26,23 +26,58 @@ enum SignedEntitlements {
         return found
     }()
 
-    /// The CloudKit container this build may use, if it was signed with iCloud (CloudKit) access
-    /// for SubWallet itself. Profiles from shared / third-party certificates often carry other
-    /// apps' containers; those are ignored so sync falls back to the iCloud Drive folder.
+    private static func strings(_ key: String) -> [String] {
+        if let list = values[key] as? [String] { return list }
+        if let one = values[key] as? String { return [one] }
+        return []
+    }
+
+    static var bundleID: String { Bundle.main.bundleIdentifier ?? "" }
+    static var teamID: String? { values["com.apple.developer.team-identifier"] as? String }
+    static var applicationID: String? { values["application-identifier"] as? String }
+    static var appGroups: [String] { strings("com.apple.security.application-groups") }
+    static var iCloudContainers: [String] { strings("com.apple.developer.icloud-container-identifiers") }
+    static var iCloudServices: [String] { strings("com.apple.developer.icloud-services") }
+    static var documentContainers: [String] { strings("com.apple.developer.ubiquity-container-identifiers") }
+    static var keyValueStore: String? { values["com.apple.developer.ubiquity-kvstore-identifier"] as? String }
+    static var pushEnvironment: String? { values["aps-environment"] as? String }
+    static var isSigned: Bool { !values.isEmpty }
+
+    /// A CloudKit container from this build's signature. Any explicit container in the signed
+    /// entitlements is usable; one named for SubWallet is preferred when there are several.
     static var cloudKitContainer: String? {
-        let bundle = Bundle.main.bundleIdentifier ?? ""
-        guard let ids = values["com.apple.developer.icloud-container-identifiers"] as? [String],
-              let first = ids.first(where: { id in
-                  !id.contains("*") && (id == "iCloud." + bundle || id.lowercased().contains("subwallet"))
-              }) else { return nil }
-        let services = values["com.apple.developer.icloud-services"]
-        let ok: Bool
-        if let list = services as? [String] {
-            ok = list.contains { $0 == "CloudKit" || $0 == "CloudKit-Anonymous" || $0 == "*" }
-        } else {
-            ok = (services as? String) == "*"
-        }
-        return ok ? first : nil
+        let services = iCloudServices
+        guard services.contains(where: { $0 == "CloudKit" || $0 == "CloudKit-Anonymous" || $0 == "*" }) else { return nil }
+        let ids = iCloudContainers.filter { !$0.contains("*") }
+        return ids.first { $0 == "iCloud." + bundleID || $0.lowercased().contains("subwallet") } ?? ids.first
+    }
+
+    /// iCloud Documents container (automatic folder sync, no picking needed).
+    static var documentContainer: String? {
+        documentContainers.first { !$0.contains("*") }
+    }
+
+    /// iCloud key-value storage (automatic small-data sync).
+    static var usableKeyValueStore: String? {
+        guard let id = keyValueStore, !id.contains("*") else { return nil }
+        return id
+    }
+
+    /// Plain-text summary for the "Signing details" screen.
+    static var report: String {
+        func list(_ v: [String]) -> String { v.isEmpty ? "—" : v.joined(separator: ", ") }
+        return [
+            "Bundle ID: \(bundleID)",
+            "Team ID: \(teamID ?? "—")",
+            "App ID: \(applicationID ?? "—")",
+            "App Groups: \(list(appGroups))",
+            "iCloud containers: \(list(iCloudContainers))",
+            "iCloud services: \(list(iCloudServices))",
+            "iCloud Documents: \(list(documentContainers))",
+            "iCloud key-value store: \(keyValueStore ?? "—")",
+            "Push: \(pushEnvironment ?? "—")",
+            "Signed: \(isSigned ? "yes" : "no")"
+        ].joined(separator: "\n")
     }
 }
 
