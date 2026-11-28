@@ -100,24 +100,29 @@ struct RootView: View {
         .onAppear {
             Reminders.reschedule(all)
             if cloud.mode == .local { FolderSync.shared.startAutomatic(context) }
+            if LocalSync.shared.isPaired { LocalSync.shared.start(context) }
         }
         .onChange(of: reminderKey) { _, _ in Reminders.reschedule(all) }
         .onChange(of: tab) { _, _ in detailOpen = false }
         .onChange(of: syncKey) { _, _ in
             if cloud.mode == .local { FolderSync.shared.scheduleSync(context) }
+            LocalSync.shared.broadcast()
         }
         .task(id: phase) {
-            // while open, keep checking the shared folder / store for the other device's changes
-            guard phase == .active, cloud.mode == .local else { return }
+            // while open, keep checking the shared folder / store / Wi-Fi peers for the other device's changes
+            guard phase == .active else { return }
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 30_000_000_000)
                 if Task.isCancelled { break }
                 if FolderSync.shared.isConfigured { await FolderSync.shared.sync(context) }
+                if LocalSync.shared.isPaired { LocalSync.shared.refresh(context) }
             }
         }
         .onChange(of: phase) { _, p in
             // pull the other device's changes whenever the app comes to the front
             if p == .active && cloud.mode == .local { FolderSync.shared.scheduleSync(context, delay: 0.3) }
+            if p == .active && LocalSync.shared.isPaired { LocalSync.shared.start(context) }
+            if p == .background { LocalSync.shared.stop() }
         }
     }
 }

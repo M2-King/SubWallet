@@ -318,7 +318,49 @@ final class FolderSync {
             return .failure(msg)
         }
 
-        // merge
+        let m = FolderSync.merge(remote, into: context)
+        let added = m.added
+
+        // device presence: refresh our own entry at most once an hour so devices never ping-pong
+        var peers = remote?.devices ?? []
+        let now = Date()
+        var presenceChanged = false
+        if let i = peers.firstIndex(where: { $0.id == FolderSync.deviceID }) {
+            if now.timeIntervalSince(peers[i].seen) > 3600 {
+                peers[i].seen = now
+                presenceChanged = true
+            }
+        } else {
+            peers.append(Peer(id: FolderSync.deviceID, kind: FolderSync.deviceKind, seen: now))
+            presenceChanged = true
+        }
+        let others = peers.filter { $0.id != FolderSync.deviceID }
+        switch transport {
+        case .keyValue: keyValuePeers = others
+        case .file: folderPeers = others
+        }
+
+        // write back only when something differs from what is stored
+        let items = m.items
+        let deleted = m.deleted
+        if presenceChanged || FolderSync.signature(items, deleted) != remote.map({ FolderSync.signature($0.subscriptions, $0.deleted) }) {
+            let out = SyncFile(updatedAt: Date(), subscriptions: items, deleted: deleted, devices: peers)
+            let err: String?
+            switch transport {
+            case .keyValue:
+                err = FolderSync.writeKeyValue(out)
+            case .file(let url):
+                err = await Task.detached(priority: .utility, operation: { FolderSync.write(out, to: url) }).value
+            }
+            if let err { return .failure(err) }
+        }
+        return .success(added)
+    }
+
+    /// Merges another device's state into the local store (newest edit wins, tombstones delete)
+    /// and returns the merged state to share back. Used by every sync channel.
+    @MainActor
+    static func merge(_ remote: SyncFile?, into context: ModelContext) -> (added: Int, items: [BackupFile.Item], deleted: [Tombstone]) {
         let local = (try? context.fetch(FetchDescriptor<Subscription>())) ?? []
         var byID: [UUID: Subscription] = [:]
         for s in local { byID[s.id] = s }
@@ -350,42 +392,14 @@ final class FolderSync {
         }
         try? context.save()
         FolderSync.saveTombstones(tombs)
-
-        // device presence: refresh our own entry at most once an hour so devices never ping-pong
-        var peers = remote?.devices ?? []
-        let now = Date()
-        var presenceChanged = false
-        if let i = peers.firstIndex(where: { $0.id == FolderSync.deviceID }) {
-            if now.timeIntervalSince(peers[i].seen) > 3600 {
-                peers[i].seen = now
-                presenceChanged = true
-            }
-        } else {
-            peers.append(Peer(id: FolderSync.deviceID, kind: FolderSync.deviceKind, seen: now))
-            presenceChanged = true
-        }
-        let others = peers.filter { $0.id != FolderSync.deviceID }
-        switch transport {
-        case .keyValue: keyValuePeers = others
-        case .file: folderPeers = others
-        }
-
-        // write back only when something differs from what is stored
         let merged = byID.values.sorted { $0.createdAt < $1.createdAt }
         let items = BackupFile(subscriptions: merged).subscriptions
         let deleted = tombs.map { Tombstone(id: $0.key, at: $0.value) }.sorted { $0.at < $1.at }
-        if presenceChanged || FolderSync.signature(items, deleted) != remote.map({ FolderSync.signature($0.subscriptions, $0.deleted) }) {
-            let out = SyncFile(updatedAt: Date(), subscriptions: items, deleted: deleted, devices: peers)
-            let err: String?
-            switch transport {
-            case .keyValue:
-                err = FolderSync.writeKeyValue(out)
-            case .file(let url):
-                err = await Task.detached(priority: .utility, operation: { FolderSync.write(out, to: url) }).value
-            }
-            if let err { return .failure(err) }
-        }
-        return .success(added)
+        return (added, items, deleted)
+    }
+
+    static func signatureOf(_ items: [BackupFile.Item], _ deleted: [Tombstone]) -> String {
+        signature(items, deleted)
     }
 
     private static func signature(_ items: [BackupFile.Item], _ deleted: [Tombstone]) -> String {

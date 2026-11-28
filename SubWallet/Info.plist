@@ -27,6 +27,12 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>SubWallet finds your other iPhone or iPad on the same Wi‑Fi to sync your subscriptions.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_subwallet._tcp</string>
+	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>LSRequiresIPhoneOS</key>

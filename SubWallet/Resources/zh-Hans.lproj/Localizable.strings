@@ -207,3 +207,15 @@
 "Recommended" = "推荐";
 "The folder was chosen, but syncing failed: %@" = "文件夹已选好，但同步失败：%@";
 "SubWallet can’t use this folder: %@" = "SubWallet 无法使用这个文件夹：%@";
+"Wi‑Fi Sync" = "Wi‑Fi 同步";
+"Enter Pairing Code" = "输入配对码";
+"Pair" = "配对";
+"That code doesn’t look right. It has 8 letters and digits, like ABCD-2345." = "配对码格式不对，应该是 8 位字母和数字，比如 ABCD-2345。";
+"Type the code shown in SubWallet on your other device." = "输入另一台设备上 SubWallet 显示的配对码。";
+"Paused" = "已暂停";
+"Pairing Code" = "配对码";
+"Turn Off Wi‑Fi Sync" = "关闭 Wi‑Fi 同步";
+"Create Pairing Code" = "生成配对码";
+"Enter Pairing Code…" = "输入配对码…";
+"Works with any signing. Pair your devices once: create a code on one, enter it on the other. After that they sync by themselves whenever both are open on the same Wi‑Fi." = "不管用什么方式签名都能用。只需配对一次：在一台设备上生成配对码，在另一台上输入。之后两台设备只要连着同一个 Wi‑Fi、都打开着 SubWallet，就会自动同步。";
+"Enter this code on your other device. Keep both on the same Wi‑Fi with SubWallet open; they find each other and sync automatically. Data between them is encrypted with this code." = "在另一台设备上输入这个配对码。两台设备连着同一个 Wi‑Fi、都打开着 SubWallet，就会自动找到对方并同步。它们之间传输的数据用这个配对码加密。";

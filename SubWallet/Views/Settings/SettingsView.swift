@@ -30,6 +30,9 @@ struct SettingsView: View {
     enum ImportKind { case backup, folder }
 
     private var folder: FolderSync { FolderSync.shared }
+    private var local: LocalSync { LocalSync.shared }
+    @State private var enteringCode = false
+    @State private var codeInput = ""
     @State private var exportDoc = BackupDocument(data: Data())
     @State private var message: String?
     @State private var showArchived = false
@@ -64,6 +67,26 @@ struct SettingsView: View {
                 section("iCloud Sync")
                 syncGroup
                 noteText(syncNote)
+
+                section("Wi‑Fi Sync")
+                wifiGroup
+                    .alert(Text("Enter Pairing Code"), isPresented: $enteringCode) {
+                        TextField("XXXX-XXXX", text: $codeInput)
+                            .textInputAutocapitalization(.characters)
+                            .autocorrectionDisabled()
+                        Button("Pair") {
+                            if local.pair(code: codeInput, context: context) {
+                                Haptics.success()
+                            } else {
+                                Haptics.warning()
+                                message = String(localized: "That code doesn’t look right. It has 8 letters and digits, like ABCD-2345.")
+                            }
+                        }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("Type the code shown in SubWallet on your other device.")
+                    }
+                noteText(wifiNote)
 
                 section("Data")
                 dataGroup
@@ -630,6 +653,77 @@ struct SettingsView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+        }
+    }
+
+    // MARK: - Wi-Fi sync
+
+    private var wifiStatus: String {
+        guard local.isPaired else { return String(localized: "Off") }
+        if !local.connected.isEmpty {
+            let kinds = Array(Set(local.connected.values)).sorted().joined(separator: ", ")
+            return String(localized: "Connected to \(kinds)")
+        }
+        return local.isRunning ? String(localized: "Searching…") : String(localized: "Paused")
+    }
+
+    private var wifiNote: String {
+        guard local.isPaired else {
+            return String(localized: "Works with any signing. Pair your devices once: create a code on one, enter it on the other. After that they sync by themselves whenever both are open on the same Wi‑Fi.")
+        }
+        var t = String(localized: "Enter this code on your other device. Keep both on the same Wi‑Fi with SubWallet open; they find each other and sync automatically. Data between them is encrypted with this code.")
+        if let err = local.lastError {
+            t += " " + err
+        } else if let d = local.lastSync {
+            t += " " + String(localized: "Last synced \(d.formatted(.relative(presentation: .named))).")
+        }
+        return t
+    }
+
+    private var wifiGroup: some View {
+        group {
+            row("wifi", "#34C759", "Wi‑Fi Sync", first: true) {
+                if local.isPaired && local.connected.isEmpty && local.isRunning {
+                    ProgressView().controlSize(.small)
+                }
+                Text(wifiStatus).foregroundStyle(.secondary).lineLimit(1)
+            }
+            if let code = local.code {
+                row("key.fill", "#FF9F0A", "Pairing Code") {
+                    Text(code)
+                        .font(.system(size: 17, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+                Button {
+                    Haptics.tap()
+                    local.unpair()
+                } label: {
+                    row("wifi.slash", "#8E8E93", "Turn Off Wi‑Fi Sync") { EmptyView() }
+                        .foregroundStyle(Theme.danger(scheme))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            } else {
+                Button {
+                    Haptics.tap()
+                    _ = local.pair(code: LocalSync.newCode(), context: context)
+                } label: {
+                    row("plus", "#34C759", "Create Pairing Code") { EmptyView() }
+                        .foregroundStyle(Theme.accent(scheme))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                Button {
+                    codeInput = ""
+                    enteringCode = true
+                } label: {
+                    row("keyboard", "#0A84FF", "Enter Pairing Code…") { EmptyView() }
+                        .foregroundStyle(Theme.accent(scheme))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
         }
     }
 
