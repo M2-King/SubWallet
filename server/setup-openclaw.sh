@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Connects the SubWallet sync server (systemd install) to OpenClaw for voice quick add.
+# Connects the SubWallet sync server (systemd) to OpenClaw for voice quick add.
+# If this machine has no sync server yet, it offers to install one here first.
 #
 # Run it on the server, as the user that runs the OpenClaw Gateway:
 #   bash <(curl -fsSL https://raw.githubusercontent.com/M2-King/SubWallet/claude/fervent-wright-xo8670/server/setup-openclaw.sh)
@@ -22,7 +23,42 @@ SUDO=""
 [ "$(id -u)" -eq 0 ] || SUDO="sudo"
 
 command -v openclaw >/dev/null || fail "找不到 openclaw 命令。请用运行 OpenClaw Gateway 的那个用户来执行。"
-systemctl cat "$UNIT" >/dev/null 2>&1 || fail "没找到 $UNIT 服务，这个脚本只适用于 systemd 安装的同步服务。"
+command -v python3 >/dev/null || fail "这台机器没有 python3，先执行：apt install -y python3"
+
+port_used() { ss -ltn 2>/dev/null | awk '{print $4}' | grep -qE "[:.]$1\$"; }
+
+INSTALLED=""
+NEW_TOKEN=""
+NEW_PORT=""
+if ! systemctl cat "$UNIT" >/dev/null 2>&1; then
+  say "这台机器上还没有 SubWallet 同步服务"
+  read -rp "在这台机器上安装吗？[Y/n] " ans
+  [[ "$ans" =~ ^[nN]$ ]] && fail "已取消。"
+  NEW_PORT=8790
+  while port_used "$NEW_PORT"; do NEW_PORT=$((NEW_PORT + 1)); done
+  NEW_TOKEN="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
+  $SUDO mkdir -p "$(dirname "$SERVER_PY")"
+  $SUDO tee "/etc/systemd/system/$UNIT.service" >/dev/null <<UNITEOF
+[Unit]
+Description=SubWallet sync server
+After=network-online.target
+
+[Service]
+Environment=SUBWALLET_TOKEN=$NEW_TOKEN
+Environment=SUBWALLET_PORT=$NEW_PORT
+Environment=SUBWALLET_DATA=/var/lib/subwallet-sync
+ExecStart=/usr/bin/python3 $SERVER_PY
+Restart=always
+DynamicUser=yes
+StateDirectory=subwallet-sync
+
+[Install]
+WantedBy=multi-user.target
+UNITEOF
+  $SUDO chmod 600 "/etc/systemd/system/$UNIT.service"
+  INSTALLED=1
+  echo "将安装在端口 $NEW_PORT"
+fi
 
 # ---------------------------------------------------------------- 1
 say "1/5 更新 SubWallet 同步服务"
@@ -76,6 +112,7 @@ say "4/5 让同步服务读取 token 并重启（OpenClaw 不重启）"
 $SUDO mkdir -p "$DROPIN_DIR"
 printf '[Service]\nEnvironmentFile=%s\n' "$ENV_FILE" | $SUDO tee "$DROPIN_DIR/openclaw.conf" >/dev/null
 $SUDO systemctl daemon-reload
+$SUDO systemctl enable "$UNIT" >/dev/null 2>&1 || true
 $SUDO systemctl restart "$UNIT"
 sleep 2
 $SUDO journalctl -u "$UNIT" -n 3 --no-pager -o cat || true
@@ -107,6 +144,23 @@ if ss -ltn 2>/dev/null | awk '{print $4}' | grep -qE '^(0\.0\.0\.0|\*|\[::\]):18
 fi
 
 case "$reply" in
-  *'"content"'*) say "完成 ✅ 打开 SubWallet →「设置 → 自己的服务器」，「语音添加」应显示「OpenClaw · 已开启」。";;
+  *'"content"'*) ;;
   *) fail "OpenClaw 没有正常回复。把上面的输出发给 Claude（里面不含 token）。";;
 esac
+
+if [ -n "$INSTALLED" ]; then
+  if command -v ufw >/dev/null && $SUDO ufw status 2>/dev/null | grep -q "Status: active"; then
+    $SUDO ufw allow "$NEW_PORT/tcp" >/dev/null && echo "ufw 已放行 $NEW_PORT/tcp"
+  fi
+  IP="$(curl -s --max-time 3 http://metadata.tencentyun.com/latest/meta-data/public-ipv4 2>/dev/null || true)"
+  [[ "$IP" =~ ^[0-9.]+$ ]] || IP="<这台服务器的公网IP>"
+  say "完成 ✅ 同步服务已装在这台机器上"
+  echo "1. 在云服务器控制台的防火墙/安全组里放行 TCP $NEW_PORT"
+  echo "2. 两台设备都打开 SubWallet →「设置 → 自己的服务器 → 地址、令牌和密钥」，改成："
+  echo "   地址：http://$IP:$NEW_PORT"
+  echo "   令牌：$NEW_TOKEN"
+  echo "   加密密钥：不用改，保持原来那个"
+  echo "   点「测试并连接」后，数据会自动上传到这台新服务器。"
+else
+  say "完成 ✅ 打开 SubWallet →「设置 → 自己的服务器」，「语音添加」应显示「OpenClaw · 已开启」。"
+fi
