@@ -454,12 +454,17 @@ struct QuickAddItemEditor: View {
                         .pickerStyle(.menu)
                         .fixedSize()
                     }
-                    Picker("Billing cycle", selection: cycle) {
+                    Picker("Billing cycle", selection: $item.cycle) {
                         ForEach(BillingCycle.allCases) { c in Text(c.name).tag(c) }
                     }
-                    DatePicker("Start date", selection: start, displayedComponents: .date)
-                    LabeledContent("Next charge") {
-                        Text("\(Fmt.long(item.next)) · \(Fmt.inDays(Billing.days(from: Billing.today(), to: item.next)))")
+                    DatePicker("Due date", selection: due, displayedComponents: .date)
+                    LabeledContent("Started") {
+                        Text(Fmt.long(Billing.previous(anchor: item.start, cycle: item.cycle)))
+                            .foregroundStyle(.secondary)
+                    }
+                    LabeledContent("Then") {
+                        Text(Billing.upcoming(anchor: item.start, cycle: item.cycle, count: 3).dropFirst()
+                            .map { Fmt.short($0) }.joined(separator: " · "))
                             .foregroundStyle(.secondary)
                     }
                 } footer: {
@@ -488,21 +493,13 @@ struct QuickAddItemEditor: View {
         .presentationDetents([.medium, .large])
     }
 
-    /// Changing the cycle keeps a stated renewal date where it is.
-    private var cycle: Binding<BillingCycle> {
-        Binding(get: { item.cycle }, set: { c in
-            item.cycle = c
-            if item.dateSource == .renewal, let r = item.renewal {
-                item.start = QuickAddPlanner.anchor(renewal: r, cycle: c)
-            }
-        })
-    }
-
-    private var start: Binding<Date> {
-        Binding(get: { item.start }, set: { d in
-            item.start = Calendar.current.startOfDay(for: d)
-            item.dateSource = .start
-            item.renewal = nil
+    /// Picking a due date makes it the billing anchor, so later dates follow from it.
+    private var due: Binding<Date> {
+        Binding(get: { item.next }, set: { d in
+            let day = Calendar.current.startOfDay(for: d)
+            item.start = day
+            item.dateSource = .renewal
+            item.renewal = day
         })
     }
 }

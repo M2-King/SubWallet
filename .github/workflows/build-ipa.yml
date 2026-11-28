@@ -43,6 +43,7 @@ jobs:
             -destination 'generic/platform=iOS' \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             build 2>&1 | tee xcodebuild.log | grep -E "error:|warning: unre|\*\* BUILD" || true
           test -d build/Build/Products/Release-iphoneos/SubWallet.app
 
@@ -57,6 +58,38 @@ jobs:
           zip -qry SubWallet-unsigned.ipa Payload
           ls -lh SubWallet-unsigned.ipa
 
+      - name: Write update manifest (in-app update channel)
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          APP=build/Build/Products/Release-iphoneos/SubWallet.app
+          export APP_VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$APP/Info.plist")
+          export APP_BUILD=$(/usr/libexec/PlistBuddy -c "Print CFBundleVersion" "$APP/Info.plist")
+          test "$APP_BUILD" = "$RUN_NUMBER"
+          python3 - <<'PY'
+          import json, os, subprocess, datetime
+          event = json.load(open(os.environ["GITHUB_EVENT_PATH"]))
+          notes = []
+          for c in event.get("commits") or []:
+              first = (c.get("message") or "").split("\n")[0].strip()
+              if first and first not in notes:
+                  notes.append(first)
+          if not notes:
+              notes = [subprocess.check_output(["git", "log", "-1", "--pretty=%s"]).decode().strip()]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          manifest = {
+              "build": int(os.environ["APP_BUILD"]),
+              "version": os.environ["APP_VERSION"],
+              "notes": notes[-10:],
+              "ipa": f"https://github.com/{repo}/releases/download/latest-ipa/SubWallet-unsigned.ipa",
+              "commit": os.environ["GITHUB_SHA"][:7],
+              "date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+          }
+          json.dump(manifest, open("update.json", "w"), ensure_ascii=False, indent=1)
+          open("release-notes.md", "w").write("\n".join("- " + n for n in manifest["notes"]) + "\n")
+          PY
+          cat update.json
+
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
@@ -70,12 +103,19 @@ jobs:
         run: |
           gh release delete latest-ipa --cleanup-tag -y --repo "$GITHUB_REPOSITORY" || true
           cp SubWallet/SubWallet.entitlements SubWallet-iCloud.entitlements
-          gh release create latest-ipa SubWallet-unsigned.ipa SubWallet-iCloud.entitlements \
+          {
+            echo "Build ${{ github.run_number }} · ${GITHUB_SHA::7}"
+            echo
+            cat release-notes.md
+            echo
+            echo "Unsigned IPA. Sign it with your own certificate or a sideloading tool before installing. SubWallet finds new builds by itself (Settings → Update) using update.json."
+          } > notes.md
+          gh release create latest-ipa SubWallet-unsigned.ipa SubWallet-iCloud.entitlements update.json \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --prerelease \
             --title "SubWallet (unsigned) · build ${{ github.run_number }}" \
-            --notes "Unsigned IPA built from ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}. Sign it with your own certificate or a sideloading tool before installing. For CloudKit sync, sign with a paid developer account using SubWallet-iCloud.entitlements (see README); otherwise sync through an iCloud Drive folder in Settings."
+            --notes-file notes.md
 
       - name: Upload build log
         if: always()

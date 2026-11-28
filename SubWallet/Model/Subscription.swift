@@ -82,6 +82,20 @@ enum Billing {
         return calendar.startOfDay(for: cycle.step(a, nextIndex(anchor: a, cycle: cycle, onOrAfter: day)))
     }
 
+    /// The billing date before the next one: when the current period started. Counted from the
+    /// anchor (not back from the next date) so the 29th–31st never drift in short months.
+    static func previous(anchor: Date, cycle: BillingCycle, from day: Date = today()) -> Date {
+        let a = calendar.startOfDay(for: anchor)
+        return calendar.startOfDay(for: cycle.step(a, nextIndex(anchor: a, cycle: cycle, onOrAfter: day) - 1))
+    }
+
+    /// The next `count` billing dates, starting with the next one.
+    static func upcoming(anchor: Date, cycle: BillingCycle, count: Int, from day: Date = today()) -> [Date] {
+        let a = calendar.startOfDay(for: anchor)
+        let k = nextIndex(anchor: a, cycle: cycle, onOrAfter: day)
+        return (0..<max(0, count)).map { calendar.startOfDay(for: cycle.step(a, k + $0)) }
+    }
+
     /// All billing dates in [start, end).
     static func occurrences(anchor: Date, cycle: BillingCycle, from start: Date, to end: Date) -> [Date] {
         let a = calendar.startOfDay(for: anchor)
@@ -147,7 +161,7 @@ struct SubInfo: Identifiable, Hashable {
         anchorDate = s.anchorDate
         let n = Billing.next(anchor: s.anchorDate, cycle: s.cycle, from: today)
         next = n
-        let p = Billing.calendar.startOfDay(for: s.cycle.step(n, -1))
+        let p = Billing.previous(anchor: s.anchorDate, cycle: s.cycle, from: today)
         previous = p
         cycleLength = max(1, Billing.days(from: p, to: n))
         daysLeft = max(0, Billing.days(from: today, to: n))

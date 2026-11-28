@@ -17,6 +17,9 @@ struct SubscriptionEditor: View {
     @State private var query = ""
     @State private var draft = Draft()
     @State private var loaded = false
+    /// The editing card's next due date and cycle as loaded, to tell whether its dates were changed.
+    @State private var loadedDue: Date?
+    @State private var loadedCycle: BillingCycle?
     @FocusState private var focus: Field?
 
     enum Step { case search, form, quick }
@@ -28,8 +31,11 @@ struct SubscriptionEditor: View {
         var priceText = ""
         var currency = "USD"
         var cycle: BillingCycle = .month
-        /// First billing date; every later charge is derived from it.
-        var start = Calendar.current.startOfDay(for: Date())
+        /// The due date the user enters (next renewal). It is stored as a real billing date, and the
+        /// start of the period and every later due date are worked out from it.
+        var due = BillingCycle.month.step(Billing.today(), 1)
+        /// Set once the user picks a date, so changing the cycle no longer moves it.
+        var dueTouched = false
         var category: SubCategory = .ent
         var colorHex = "#1F1F21"
         var payment = ""
@@ -121,7 +127,11 @@ struct SubscriptionEditor: View {
             draft.priceText = Self.priceString(s.price)
             draft.currency = s.currency
             draft.cycle = s.cycle
-            draft.start = Calendar.current.startOfDay(for: s.anchorDate)
+            let due = Billing.next(anchor: s.anchorDate, cycle: s.cycle)
+            draft.due = due
+            draft.dueTouched = true
+            loadedDue = due
+            loadedCycle = s.cycle
             draft.category = s.category
             draft.colorHex = s.colorHex
             draft.payment = s.paymentMethod
@@ -162,7 +172,10 @@ struct SubscriptionEditor: View {
             s.price = price
             s.currency = draft.currency
             s.cycle = draft.cycle
-            s.anchorDate = draft.start
+            // keep the original billing history unless the due date or the cycle changed
+            if draft.due != loadedDue || draft.cycle != loadedCycle {
+                s.anchorDate = draft.due
+            }
             s.category = draft.category
             s.colorHex = draft.colorHex
             s.paymentMethod = draft.payment
@@ -171,7 +184,7 @@ struct SubscriptionEditor: View {
             s.touch()
         } else {
             let s = Subscription(name: name, serviceID: draft.serviceID, price: price, currency: draft.currency,
-                                 cycle: draft.cycle, anchorDate: draft.start, category: draft.category,
+                                 cycle: draft.cycle, anchorDate: draft.due, category: draft.category,
                                  colorHex: draft.colorHex, paymentMethod: draft.payment, remindDays: draft.remind,
                                  notes: draft.notes)
             context.insert(s)
@@ -381,9 +394,30 @@ struct SubscriptionEditor: View {
     private var preview: SubInfo {
         let s = Subscription(name: draft.name.isEmpty ? String(localized: "Subscription name") : draft.name,
                              serviceID: draft.serviceID, price: draft.price ?? 0, currency: draft.currency,
-                             cycle: draft.cycle, anchorDate: draft.start, category: draft.category, colorHex: draft.colorHex,
+                             cycle: draft.cycle, anchorDate: previewAnchor, category: draft.category, colorHex: draft.colorHex,
                              paymentMethod: draft.payment, remindDays: draft.remind)
         return SubInfo(s, rates: rates, mainCurrency: mainCurrency)
+    }
+
+    /// The preview keeps the card's own history while its dates are unchanged.
+    private var previewAnchor: Date {
+        if let s = editing, draft.due == loadedDue, draft.cycle == loadedCycle { return s.anchorDate }
+        return draft.due
+    }
+
+    private var dueBinding: Binding<Date> {
+        Binding(get: { draft.due }, set: { d in
+            draft.due = Calendar.current.startOfDay(for: d)
+            draft.dueTouched = true
+        })
+    }
+
+    private var cycleBinding: Binding<BillingCycle> {
+        Binding(get: { draft.cycle }, set: { c in
+            draft.cycle = c
+            // an untouched default follows the cycle: one period from today
+            if !draft.dueTouched { draft.due = c.step(Billing.today(), 1) }
+        })
     }
 
     private var formPane: some View {
@@ -415,15 +449,28 @@ struct SubscriptionEditor: View {
                     .pickerStyle(.menu)
                     .fixedSize()
                 }
-                Picker("Billing cycle", selection: $draft.cycle) {
+                Picker("Billing cycle", selection: cycleBinding) {
                     ForEach(BillingCycle.allCases) { c in Text(c.name).tag(c) }
                 }
-                DatePicker("Start date", selection: $draft.start, displayedComponents: .date)
-                LabeledContent("Next charge") {
-                    let next = Billing.next(anchor: draft.start, cycle: draft.cycle)
-                    Text("\(Fmt.long(next)) · \(Fmt.inDays(Billing.days(from: Billing.today(), to: next)))")
+                DatePicker("Due date", selection: dueBinding, displayedComponents: .date)
+                let anchor = previewAnchor
+                let dates = Billing.upcoming(anchor: anchor, cycle: draft.cycle, count: 4)
+                if let next = dates.first, Billing.calendar.startOfDay(for: draft.due) != next {
+                    LabeledContent("Next charge") {
+                        Text("\(Fmt.long(next)) · \(Fmt.inDays(Billing.days(from: Billing.today(), to: next)))")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                LabeledContent("Started") {
+                    Text(Fmt.long(Billing.previous(anchor: anchor, cycle: draft.cycle)))
                         .foregroundStyle(.secondary)
                 }
+                LabeledContent("Then") {
+                    Text(dates.dropFirst().map { Fmt.short($0) }.joined(separator: " · "))
+                        .foregroundStyle(.secondary)
+                }
+            } footer: {
+                Text("Enter the next due date. SubWallet works out when this period started and keeps every later due date going automatically.")
             }
 
             Section("Category") {

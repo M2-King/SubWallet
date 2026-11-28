@@ -42,6 +42,7 @@ struct RootView: View {
     @State private var tab: AppTab = .wallet
     @State private var detailOpen = false
     @State private var editor: EditorRequest?
+    @State private var updatePrompt: AppUpdate.Info?
 
     private var infos: [SubInfo] {
         all.filter { !$0.isArchived }.map { SubInfo($0, rates: rates, mainCurrency: mainCurrency) }
@@ -94,6 +95,21 @@ struct RootView: View {
                 .environment(cloud)
         }
         .task { await rates.refresh() }
+        .task {
+            await AppUpdate.shared.check()
+            updatePrompt = AppUpdate.shared.unannounced
+        }
+        .alert(Text("Update Available"), isPresented: Binding(get: { updatePrompt != nil }, set: { if !$0 { updatePrompt = nil } }),
+               presenting: updatePrompt) { info in
+            Button("Later", role: .cancel) { AppUpdate.shared.dismiss(info) }
+            Button("View") {
+                AppUpdate.shared.dismiss(info)
+                withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) { tab = .settings }
+            }
+        } message: { info in
+            Text(verbatim: String(localized: "SubWallet build \(info.build) is available.") + "\n\n"
+                 + info.notes.prefix(4).map { "• " + $0 }.joined(separator: "\n"))
+        }
         .task(id: all.isEmpty) {
             // ask for notification permission once there is something to remind about
             guard !all.isEmpty, UserDefaults.standard.object(forKey: Prefs.notificationsOn) as? Bool ?? true else { return }
@@ -125,6 +141,12 @@ struct RootView: View {
             // pull the other device's changes whenever the app comes to the front
             if p == .active && cloud.mode == .local { FolderSync.shared.scheduleSync(context, delay: 0.3) }
             if p == .active && LocalSync.shared.isPaired { LocalSync.shared.start(context) }
+            if p == .active {
+                Task { @MainActor in
+                    await AppUpdate.shared.check()
+                    if updatePrompt == nil { updatePrompt = AppUpdate.shared.unannounced }
+                }
+            }
             if p == .background { LocalSync.shared.stop() }
         }
     }

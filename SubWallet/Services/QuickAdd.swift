@@ -252,7 +252,7 @@ struct QuickAddItem: Identifiable, Equatable {
     var currency: String
     var priceEstimated: Bool
     var cycle: BillingCycle
-    /// Start date (billing anchor); every charge is derived from it.
+    /// Billing anchor: the stated due date or start date; every charge is derived from it.
     var start: Date
     var dateSource: DateSource
     /// The renewal date the user stated, kept so a cycle change doesn't move it.
@@ -266,15 +266,6 @@ struct QuickAddItem: Identifiable, Equatable {
 }
 
 enum QuickAddPlanner {
-    /// Start date for a subscription the user said renews on `renewal`: the charge one cycle
-    /// before it, so the next charge lands on `renewal` itself.
-    static func anchor(renewal: Date, cycle: BillingCycle, today: Date = Billing.today()) -> Date {
-        let cal = Calendar.current
-        let r = cal.startOfDay(for: renewal)
-        let previous = cal.startOfDay(for: cycle.step(r, -1))
-        return previous < today ? previous : r
-    }
-
     static func items(from suggestions: [QuickAddSuggestion], existing: [Subscription], mainCurrency: String,
                       today: Date = Billing.today()) -> [QuickAddItem] {
         let catalog = ServiceCatalog.shared
@@ -293,7 +284,8 @@ enum QuickAddPlanner {
                 start = d
                 source = .start
             } else if let r = s.nextRenewal {
-                start = anchor(renewal: r, cycle: cycle, today: today)
+                // the stated due date is itself a billing date; every other date is counted from it
+                start = r
                 source = .renewal
             }
 
@@ -323,7 +315,7 @@ enum QuickAddPlanner {
                     item.priceEstimated = false
                 }
                 if source == .assumed { item.start = old.anchorDate }
-                else if source == .renewal, let r = s.nextRenewal { item.start = anchor(renewal: r, cycle: item.cycle, today: today) }
+                else if source == .renewal, let r = s.nextRenewal { item.start = r }
                 item.include = source != .assumed
             }
             out.append(item)

@@ -5,6 +5,7 @@ A subscription manager for iPhone and iPad with a Wallet-style card fan, written
 ## Features
 
 - **Wallet**: categories fan out as cards. Touch and hold (or just drag) to slide through them with haptic detents, then release to open. Inside a category, the subscription cards work the same way, and releasing opens the detail view.
+- **Due dates**: enter the next due date; SubWallet works out when the current period started and keeps every later due date going (month-end dates such as the 31st don't drift).
 - **Add**: search 461 services with their official icons (English, Chinese, pinyin and aliases), or add a custom subscription. The brand colour fills in automatically.
 - **Stats**: a ring of your subscriptions, insights, a billing calendar and a 12-month forecast.
 - **Settings**: renewal reminders with a live lock-screen preview, alternate app icons, appearance, haptics, main currency with live exchange rates, archive, and JSON backup export/import.
@@ -19,6 +20,8 @@ Every push runs `.github/workflows/build-ipa.yml` on a macOS runner (newest Xcod
 - **Actions → the run → Artifacts → `SubWallet-unsigned-ipa`**: a zip containing the same IPA.
 
 The IPA is unsigned. Sign it with your own certificate or a sideloading tool (Sideloadly, AltStore, ESign, etc.) before installing.
+
+**In-app updates**: each build carries its CI run number as the build number and publishes `update.json` in the same release. SubWallet checks it when it opens; under Settings → Update it shows what's new, downloads the new IPA and opens the share sheet so you can hand it to your signing app and install it over the current version (same Bundle ID keeps your data).
 
 ## iCloud sync between iPhone and iPad
 

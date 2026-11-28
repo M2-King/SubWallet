@@ -31,6 +31,8 @@ struct SettingsView: View {
 
     private var folder: FolderSync { FolderSync.shared }
     private var local: LocalSync { LocalSync.shared }
+    private var update: AppUpdate { AppUpdate.shared }
+    @State private var sharedFile: SharedFile?
     @State private var enteringCode = false
     @State private var codeInput = ""
     @State private var exportDoc = BackupDocument(data: Data())
@@ -52,6 +54,12 @@ struct SettingsView: View {
                 hero
                     .padding(.horizontal, 16)
                     .padding(.top, 14)
+
+                if update.available != nil {
+                    section("Update")
+                    updateGroup
+                    noteText(updateNote)
+                }
 
                 section("Reminders")
                 reminders
@@ -100,11 +108,17 @@ struct SettingsView: View {
                     }
                 noteText(wifiNote)
 
+                if update.available == nil {
+                    section("Update")
+                    updateGroup
+                    noteText(updateNote)
+                }
+
                 section("Data")
                 dataGroup
                 note("Backups are JSON files you can keep in Files or iCloud Drive.")
 
-                Text("SubWallet 1.0 · Your data stays on this device")
+                Text(verbatim: "SubWallet \(AppUpdate.currentVersion) (\(AppUpdate.currentBuild))")
                     .font(.system(size: 13))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
@@ -151,6 +165,10 @@ struct SettingsView: View {
                 folder.setServer(cfg, context: context)
             }
         }
+        .sheet(item: $sharedFile) { file in
+            ShareSheet(items: [file.url])
+        }
+        .task { await update.check() }
         .sheet(isPresented: $showSigning) {
             SigningDetails(mode: cloud.mode, automatic: folder.automatic)
         }
@@ -739,6 +757,102 @@ struct SettingsView: View {
         case .off: return String(localized: "Not set up on the server")
         case .outdated: return String(localized: "Server needs an update")
         case .noServer, .failed: return String(localized: "Unavailable")
+        }
+    }
+
+    // MARK: - Update
+
+    private var updateNote: String {
+        if let info = update.available {
+            return String(localized: "Build \(info.build) is ready. Download it, open it in your signing app (such as AllSign), sign it with the same Bundle ID and install it over this version. Your subscriptions and settings stay.")
+        }
+        switch update.state {
+        case .failed(let msg):
+            return String(localized: "Couldn’t check for updates: \(msg)")
+        default:
+            return String(localized: "SubWallet checks GitHub for a newer build when it opens.")
+        }
+    }
+
+    private var updateStatus: String {
+        switch update.state {
+        case .upToDate: return String(localized: "Up to date")
+        case .failed: return String(localized: "Couldn’t check")
+        default: return ""
+        }
+    }
+
+    private var updateGroup: some View {
+        group {
+            row("arrow.down.app.fill", "#34C759", "Version", first: true) {
+                Text(verbatim: "\(AppUpdate.currentVersion) (\(AppUpdate.currentBuild))")
+                    .foregroundStyle(.secondary)
+            }
+            if let info = update.available {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("What’s new in build \(info.build)")
+                        .font(.system(size: 15, weight: .semibold))
+                    ForEach(Array(info.notes.prefix(8).enumerated()), id: \.offset) { _, line in
+                        Text(verbatim: "• " + line)
+                            .font(.system(size: 14))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 59)
+                .padding(.trailing, 16)
+                .padding(.vertical, 10)
+                .overlay(alignment: .top) {
+                    Rectangle().fill(Color.primary.opacity(0.12)).frame(height: 0.5).padding(.leading, 59)
+                }
+                Button {
+                    Haptics.tap()
+                    Task { @MainActor in
+                        await update.download(info)
+                        if let file = update.downloadedFile {
+                            Haptics.success()
+                            sharedFile = SharedFile(url: file)
+                        } else if let err = update.downloadError {
+                            Haptics.warning()
+                            message = err
+                        }
+                    }
+                } label: {
+                    row("square.and.arrow.down.fill", "#0A84FF", "Download Build \(info.build)") {
+                        if update.downloading { ProgressView() }
+                    }
+                    .foregroundStyle(Theme.accent(scheme))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(update.downloading)
+                Button {
+                    UIPasteboard.general.string = info.ipa.absoluteString
+                    Haptics.success()
+                    message = String(localized: "Download link copied. You can paste it into your signing app’s download-from-link option.")
+                } label: {
+                    row("link", "#8E8E93", "Copy Download Link") { EmptyView() }
+                        .foregroundStyle(Theme.accent(scheme))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            } else {
+                Button {
+                    Haptics.tap()
+                    Task { @MainActor in await update.check(force: true) }
+                } label: {
+                    row("arrow.clockwise", "#0A84FF", "Check for Updates") {
+                        if case .checking = update.state {
+                            ProgressView()
+                        } else {
+                            Text(updateStatus).foregroundStyle(.secondary)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
         }
     }
 

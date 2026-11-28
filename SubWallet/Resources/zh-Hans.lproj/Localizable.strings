@@ -284,3 +284,29 @@
 "OpenClaw · On" = "OpenClaw · 已开启";
 "Not set up on the server" = "服务器上未设置";
 "Server needs an update" = "服务器需要更新";
+
+/* Due date */
+"Due date" = "到期日";
+"Started" = "本期开始";
+"Then" = "之后";
+"Enter the next due date. SubWallet works out when this period started and keeps every later due date going automatically." = "填写下一次到期日。SubWallet 会自动算出本期是哪天开始的，之后每一期的到期日也会一直自动往后排。";
+
+/* In-app update */
+"Update" = "更新";
+"Version" = "版本";
+"What’s new in build %lld" = "第 %lld 版更新内容";
+"Download Build %lld" = "下载第 %lld 版";
+"Copy Download Link" = "拷贝下载链接";
+"Download link copied. You can paste it into your signing app’s download-from-link option." = "下载链接已拷贝，可以粘贴到签名 App 的“从链接下载”里。";
+"Check for Updates" = "检查更新";
+"Up to date" = "已是最新";
+"Couldn’t check" = "检查失败";
+"Build %lld is ready. Download it, open it in your signing app (such as AllSign), sign it with the same Bundle ID and install it over this version. Your subscriptions and settings stay." = "第 %lld 版已就绪。下载后在签名 App（比如 AllSign）里打开，用相同的 Bundle ID 签名并覆盖安装，订阅和设置都会保留。";
+"Couldn’t check for updates: %@" = "检查更新失败：%@";
+"SubWallet checks GitHub for a newer build when it opens." = "SubWallet 每次打开时会去 GitHub 检查有没有新版本。";
+"No update information has been published yet." = "还没有发布更新信息。";
+"GitHub answered with error %lld." = "GitHub 返回错误 %lld。";
+"Update Available" = "有新版本";
+"Later" = "稍后";
+"View" = "查看";
+"SubWallet build %lld is available." = "SubWallet 第 %lld 版可以更新了。";

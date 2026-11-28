@@ -633,8 +633,10 @@ struct DetailContent: View {
     var body: some View {
         VStack(spacing: 14) {
             VStack(spacing: 0) {
-                row("Next charge", Fmt.long(sub.next), first: true)
-                row("Start date", Fmt.long(sub.anchorDate))
+                row("Due date", Fmt.long(sub.next), first: true)
+                row("Started", Fmt.long(sub.previous))
+                row("Then", Billing.upcoming(anchor: sub.anchorDate, cycle: sub.cycle, count: 3)
+                    .dropFirst().map { Fmt.short($0) }.joined(separator: " · "))
                 row("Amount", amount)
                 HStack(spacing: 12) {
                     Text("This cycle")
