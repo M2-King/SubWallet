@@ -12,6 +12,25 @@ A subscription manager for iPhone and iPad with a Wallet-style card fan, written
 - **Data**: everything is stored on device with SwiftData. Nothing leaves the phone except the exchange-rate request to open.er-api.com.
 - **Languages**: English and Simplified Chinese (follows the system language).
 
+## Android
+
+`android/` holds the native Android version (Kotlin + Jetpack Compose, Android 9+): wallet, add and edit with the same 461-service catalog, due dates, reminders, stats, multi-currency, JSON backup, sync through your own server, and in-app updates. It uses the same backup format and the same end-to-end encrypted sync as the iOS app, so iPhone, iPad and Android devices can share one server and key (`CompatTest` checks this against CryptoKit's format). Voice quick add and Wi‑Fi sync are iOS-only for now.
+
+**Install**: download `SubWallet.apk` from the `latest-apk` release on the phone and open it (allow installing from your browser when Android asks). Later builds are offered inside the app under Settings → Version.
+
+**Builds**: `.github/workflows/build-apk.yml` runs the compatibility tests and builds a release APK on every Android change. It publishes only when the signing key is set as repository secrets, because every update must be signed with the same key to install over the previous one:
+
+| Secret | Value |
+|---|---|
+| `SW_KEYSTORE_BASE64` | the keystore file, base64-encoded |
+| `SW_KEYSTORE_PASSWORD` | keystore password |
+| `SW_KEY_ALIAS` | key alias |
+| `SW_KEY_PASSWORD` | key password |
+
+Keep a copy of the keystore and its password somewhere safe; without them nobody can install a newer build over an existing one.
+
+**Building locally**: install the Android SDK (platform 36), then `cd android && ./gradlew assembleDebug`.
+
 ## Getting the IPA
 
 Every push runs `.github/workflows/build-ipa.yml` on a macOS runner (newest Xcode). The IPA is published in two places:

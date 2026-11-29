@@ -3,6 +3,12 @@ name: Build unsigned IPA
 on:
   push:
     branches: ["main", "claude/**"]
+    # Android, server and docs changes don't need a new IPA (and would announce an empty update)
+    paths-ignore:
+      - "android/**"
+      - "server/**"
+      - "**.md"
+      - ".github/workflows/build-apk.yml"
   workflow_dispatch:
 
 concurrency:
