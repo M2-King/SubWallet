@@ -10,7 +10,7 @@ val buildNumber = (project.findProperty("versionCode") as String?)?.toIntOrNull(
 
 // Release signing comes from environment variables (GitHub Actions secrets); without them the
 // release build falls back to the debug key so it still installs for testing.
-val keystorePath: String? = System.getenv("SW_KEYSTORE")
+val keystorePath: String? = System.getenv("SW_KEYSTORE")?.takeIf { it.isNotBlank() }
 val hasReleaseKey = keystorePath != null && file(keystorePath).exists()
 
 android {
